@@ -12,12 +12,14 @@ pub mod deployment_store;
 pub mod expand;
 pub mod glob;
 pub mod pubkeys;
+pub mod sign_check;
 pub mod signed_envelope;
 pub mod verify;
 
 pub use atomic_writer::{atomic_write, create_dir_durably, settle_pending, AtomicWriteError};
 pub use canonical::{to_canonical_bytes, CanonicalError};
 pub use pubkeys::{Keystore, KeystoreEntry, KeystoreError};
+pub use sign_check::check_sign_inputs;
 pub use signed_envelope::{SignedEnvelope, SignedPolicyResponse};
 pub use verify::{verify_envelope, VerifiedPolicy, VerifyError};
 
@@ -82,6 +84,10 @@ pub enum RulePackScope {
     UserGlobal,
     Project,
 }
+
+/// Pack format versions this build can run.
+pub const MIN_PACK_VERSION: u32 = 1;
+pub const MAX_PACK_VERSION: u32 = 2;
 
 /// Phase 3b.7 — declarative rule pack. See
 /// docs/superpowers/specs/2026-05-19-phase-3b7-declarative-rule-pack-architecture-design.html
@@ -350,6 +356,8 @@ pub enum PolicyError {
     },
     #[error("target {id}: {detail}")]
     TargetGlob { id: String, detail: String },
+    #[error("rule pack {id}: {detail}")]
+    RulePackInput { id: String, detail: String },
     #[error("hook_silence.tick_secs must be above 0 when an agent is enabled")]
     HookSilenceTick,
     #[error("policy is not UTF-8")]
@@ -563,7 +571,14 @@ pub fn merge(
     let rule_packs: Vec<RulePack> = {
         let mut packs = defaults.rule_packs.clone();
         fn fold_packs(packs: &mut Vec<RulePack>, layer: &[RulePack]) {
+            let mut in_layer = HashSet::new();
             for up in layer {
+                if !in_layer.insert(up.id.as_str()) {
+                    tracing::warn!(
+                        id = %up.id,
+                        "rule_pack: id repeats an earlier pack in the same document; the later pack replaces it"
+                    );
+                }
                 if let Some(i) = packs.iter().position(|p| p.id == up.id) {
                     packs[i] = up.clone();
                 } else {

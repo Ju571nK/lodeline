@@ -4,8 +4,8 @@ use crate::keygen::SigningKeyFile;
 use anyhow::{Context, Result};
 use ed25519_dalek::Signer;
 use lodeline_core::policy::canonical::to_canonical_bytes;
-use lodeline_core::policy::parse_signed;
 use lodeline_core::policy::signed_envelope::{SignedEnvelope, SignedPolicyResponse};
+use lodeline_core::policy::{check_sign_inputs, parse_signed};
 use std::path::Path;
 use time::OffsetDateTime;
 
@@ -17,13 +17,15 @@ pub struct SignArgs<'a> {
     pub now: OffsetDateTime,
 }
 
-/// Read the YAML, refuse it if no agent could load it, build + sign the envelope,
+/// Read the YAML, refuse it if no agent could load it or an input check fails, build + sign the envelope,
 /// and return the response. The file does not say whether it is a policy or a
 /// bundle, and only a policy has to merge, so that check stays with `apply`.
 pub fn sign(args: SignArgs<'_>) -> Result<SignedPolicyResponse> {
     let yaml_bytes = std::fs::read(args.yaml_path)
         .with_context(|| format!("read yaml {}", args.yaml_path.display()))?;
-    parse_signed(&yaml_bytes)
+    let doc = parse_signed(&yaml_bytes)
+        .with_context(|| format!("refuse to sign {}", args.yaml_path.display()))?;
+    check_sign_inputs(&doc)
         .with_context(|| format!("refuse to sign {}", args.yaml_path.display()))?;
 
     let envelope = SignedEnvelope {
@@ -152,5 +154,48 @@ mod tests {
         .unwrap();
         assert_eq!(resp.etag.len(), 64);
         assert!(resp.etag.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn refused_inputs_produce_no_response_and_no_file() {
+        let dir = tempdir().unwrap();
+        let key_file = keygen("k", &dir.path().join("k.json")).unwrap();
+        let header = "version: 1\n";
+        let target = |platform: &str, path: &str| {
+            format!(
+                "{header}targets:\n  - id: t\n    description: d\n    tier: standard\n    platform: {platform}\n    paths: ['{path}']\n"
+            )
+        };
+        let pack = |ids: &[&str], version: u32| {
+            let packs: String = ids
+                .iter()
+                .map(|id| format!("  - id: {id}\n    pack_version: {version}\n    tool: gemini\n    scope: {{kind: user_global}}\n    watched_paths: []\n    rules: []\n"))
+                .collect();
+            format!("{header}rule_packs:\n{packs}")
+        };
+        let cases = [
+            ("windows_brace", target("windows", r"C:\a\{b\c,d}\x")),
+            ("slash_brace", target("any", "/a/{b/c,d}/x")),
+            ("malformed_token", target("any", "$/x")),
+            ("pack_version", pack(&["p"], 3)),
+            ("duplicate_pack", pack(&["p", "p"], 1)),
+        ];
+        for (name, yaml) in cases {
+            let yaml_path = write_yaml(dir.path(), &format!("{name}.yaml"), &yaml);
+            let out = dir.path().join(format!("{name}.json"));
+            let result = sign_to_file(
+                SignArgs {
+                    yaml_path: &yaml_path,
+                    key_file: &key_file,
+                    policy_version: 1,
+                    valid_until: datetime!(2027-01-01 0:00 UTC),
+                    now: datetime!(2026-05-15 0:00 UTC),
+                },
+                &out,
+            );
+            let err = format!("{:#}", result.unwrap_err());
+            assert!(err.contains("refuse to sign"), "{name}: {err}");
+            assert!(!out.exists(), "{name}: wrote a response");
+        }
     }
 }

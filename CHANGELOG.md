@@ -15,6 +15,11 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 - The proxy now applies `allow_private_destination` per route when checking upstream destinations.
 
+### Fixed
+
+- `lodeline-sign` now refuses a policy or bundle with a brace group that spans folders in a target path, a malformed path token, a rule pack `pack_version` outside the supported range, or two rule packs with one id.
+- The agent now logs a warning when it skips a path whose template does not expand, and when a rule pack repeats an earlier pack id in the same document.
+
 ## [0.23.0] - 2026-11-27
 
 **Upgrade.** This is a minor release because the agent reads more files, so scores can change for
