@@ -571,7 +571,14 @@ pub fn merge(
     let rule_packs: Vec<RulePack> = {
         let mut packs = defaults.rule_packs.clone();
         fn fold_packs(packs: &mut Vec<RulePack>, layer: &[RulePack]) {
+            let mut in_layer = HashSet::new();
             for up in layer {
+                if !in_layer.insert(up.id.as_str()) {
+                    tracing::warn!(
+                        id = %up.id,
+                        "rule_pack: id repeats an earlier pack in the same document; the later pack replaces it"
+                    );
+                }
                 if let Some(i) = packs.iter().position(|p| p.id == up.id) {
                     packs[i] = up.clone();
                 } else {

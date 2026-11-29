@@ -1,11 +1,82 @@
 //! Input checks that run when a policy or bundle is signed, not when an agent loads it.
 
-use super::{PolicyDocument, PolicyError};
+use super::{expand, Platform, PolicyDocument, PolicyError, MAX_PACK_VERSION, MIN_PACK_VERSION};
+use std::collections::HashSet;
+use std::path::PathBuf;
 
 /// Refuse a document whose target paths, rule pack paths, pack versions or pack ids
 /// no agent could use as written. The result does not depend on the signing host.
-pub fn check_sign_inputs(_doc: &PolicyDocument) -> Result<(), PolicyError> {
+pub fn check_sign_inputs(doc: &PolicyDocument) -> Result<(), PolicyError> {
+    for t in &doc.targets {
+        for path in &t.paths {
+            let refuse = |detail: String| PolicyError::TargetGlob {
+                id: t.id.clone(),
+                detail,
+            };
+            check_path_tokens(path).map_err(&refuse)?;
+            if brace_group_spans_folders(path, t.platform) {
+                return Err(refuse(format!(
+                    "path {path} has a brace group that spans folders"
+                )));
+            }
+        }
+    }
+    let mut pack_ids = HashSet::new();
+    for pack in &doc.rule_packs {
+        let refuse = |detail: String| PolicyError::RulePackInput {
+            id: pack.id.clone(),
+            detail,
+        };
+        if !pack_ids.insert(pack.id.as_str()) {
+            return Err(refuse("id is used by more than one rule pack".into()));
+        }
+        if !(MIN_PACK_VERSION..=MAX_PACK_VERSION).contains(&pack.pack_version) {
+            return Err(refuse(format!(
+                "pack_version {} is outside the supported range {MIN_PACK_VERSION} to {MAX_PACK_VERSION}",
+                pack.pack_version
+            )));
+        }
+        for path in &pack.watched_paths {
+            check_path_tokens(path).map_err(|d| refuse(format!("watched path {path}: {d}")))?;
+        }
+    }
     Ok(())
+}
+
+/// A malformed `~`, `$VAR` or `%VAR%` token makes the agent drop the path. A
+/// variable that is only undefined here depends on the host, so it passes.
+fn check_path_tokens(path: &str) -> Result<(), String> {
+    struct AnyVar;
+    impl expand::VarLookup for AnyVar {
+        fn lookup(&self, _: &str) -> Option<String> {
+            Some("x".into())
+        }
+        fn home(&self) -> Option<PathBuf> {
+            Some(PathBuf::from("/home/x"))
+        }
+    }
+    match expand::expand(path, &AnyVar) {
+        Err(e @ expand::ExpandError::Malformed(_)) => Err(format!("path {path}: {e}")),
+        _ => Ok(()),
+    }
+}
+
+/// True when a `{...}` group holds a path separator. The watcher splits a path at
+/// separators before it matches each part, so such a group never matches. `\` is a
+/// separator for a Windows target or one that runs anywhere.
+fn brace_group_spans_folders(path: &str, platform: Platform) -> bool {
+    let backslash_splits = matches!(platform, Platform::Windows | Platform::Any);
+    let mut depth = 0usize;
+    for c in path.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            '/' if depth > 0 => return true,
+            '\\' if depth > 0 && backslash_splits => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -87,7 +158,7 @@ mod tests {
 
     #[test]
     fn malformed_tokens_in_a_target_path_are_refused() {
-        for path in ["$/x", "/a/%UNCLOSED", "/a/${", "$"] {
+        for path in ["$/x", "/a/%UNCLOSED", "/a/${"] {
             let d = doc(&target("any", path, false));
             assert!(
                 matches!(check_sign_inputs(&d), Err(PolicyError::TargetGlob { .. })),

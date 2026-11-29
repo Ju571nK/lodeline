@@ -1399,7 +1399,18 @@ pub(crate) fn expand_targets_for(
     for t in &eff.targets {
         let mut paths = Vec::new();
         for tmpl in &t.paths {
-            for p in expand_per_user(tmpl, users, &env).into_iter().flatten() {
+            for p in expand_per_user(tmpl, users, &env)
+                .into_iter()
+                .filter_map(|r| {
+                    r.map_err(|e| {
+                        tracing::warn!(
+                            target_id = %t.id, template = %tmpl, error = %e,
+                            "target path skipped: the template did not expand"
+                        )
+                    })
+                    .ok()
+                })
+            {
                 // Resolve a symlinked directory prefix (macOS `/var` → `/private/var`,
                 // etc.) so globs / warmup keys / watch roots all line up with the
                 // canonical event paths the normalizer produces.

@@ -75,6 +75,12 @@ impl RulePackParser {
                     inner: &EnvLookup,
                 },
             )
+            .map_err(|e| {
+                tracing::warn!(
+                    pack_id = %self.pack.id, template = %raw, error = %e,
+                    "rule_pack: watched path skipped: the template did not expand"
+                )
+            })
             .ok(),
         }
     }
