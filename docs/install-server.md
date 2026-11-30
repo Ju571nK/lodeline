@@ -1166,6 +1166,8 @@ sudo mkdir -p /var/lib/lodeline-server/artifacts
 # copy the GitHub release assets you intend to serve, e.g.:
 #   lodeline-<ver>-<target>.tar.gz / .zip, lodeline*_<ver>*.deb / .rpm,
 #   SHA256SUMS, build-manifest.json
+# Copy only the agent and server files. The proxy files (`lodeline-proxy-*`, `lodeline-proxy_*`)
+# are not agent artifacts, and the console Downloads page lists every file in this directory.
 ```
 
 Two routes, both gated by the **read token** (`LODELINE_SERVER_READ_TOKEN`) like the

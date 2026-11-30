@@ -6,6 +6,7 @@
 
 - **이름 변경.** Sigil Proxy는 Lodeline Proxy가 됐다. 이 문서의 2026-10-31 이전 기록도 새 이름으로 읽는다(`sigil-proxy` → `lodeline-proxy`). hash·서명 domain, `canon` 값 `sigil-tooldef-fp-v1`, SAN `*.proxy.sigil.invalid`는 기존 데이터 호환을 위해 그대로다. 근거 커밋의 hash는 rename 전 기록이다. 절차는 [migrate-from-sigil.md](../../migrate-from-sigil.md).
 - **P0 종료(2026-10-11, 계약 수준, 사용자 결정).** 잔여 항목과 담당 P1 작업은 [decisions.md "P0 종료"](decisions.md).
+- **릴리스 배선(2026-11-30).** Linux rpm·deb·tar.gz 릴리스 자산을 만드는 배선이 `release.yml`에 있다(소유자 결정 Q8 A, [decisions.md](decisions.md)). 실제 태그는 Q2의 vendor client 측정이 끝나야 붙인다. T-16은 측정이 남아 열려 있다.
 - **P1 상태(2026-11-26, origin/main 60b194dc 기준).** 관찰 경로는 구현되어 있고 시험이 있다. P1 인수는 완료되지 않았다([spec.md](spec.md) "단계별 완료 정의"). PX-012와 PX-014는 부분 구현이다. P2·P3는 구현되어 있지 않다(`crates/lodeline-proxy-api/src/config.rs`의 `Mode`는 `Observe`만 있고 [plan.md](plan.md)의 P2·P3 작업은 모두 미체크).
 - **콘솔.** 읽기 전용 proxy 화면이 있다: 상세 `apps/manager/web/src/components/Proxy/ProxyDetailView.tsx`(경로 `apps/manager/web/src/routes/_authed/proxies/$proxyId.tsx`)와 호출 목록 `apps/manager/web/src/routes/_authed/proxy-invocations/index.tsx`. 콘솔은 proxy를 바꿀 수 없다. 설정 화면(plan.md T-15)과 실제 데이터 end-to-end는 남아 있다. 브라우저 시험은 mock fleet을 쓴다.
 - **실기 측정 범위.** AWS(t4g.small 2대, AL2023 aarch64) 측정은 있고 측정 범위는 아래 2026-11 run 절에 남아 있다. Rocky 9 컨테이너의 rpm 설치 확인은 `.github/workflows/packages.yml`에 정의되어 있으나 이 문서는 실행 결과를 인용하지 않는다. 아직 측정하지 않은 것: vendor client(R), D2 공개 HTTPS, 목표 환경(Rocky 9, 4 vCPU, 8 GiB)과 x86_64 하드웨어에서의 [validation.md](validation.md) 성능 목표, proxy SELinux 도메인. 성능 측정 도구와 t4g.small 실측은 아래 `feat/proxy-loadgen` 절. 단일 호스트 패키지 시험은 호스트 사이 경로를 지나지 않았다.
@@ -1691,3 +1692,9 @@ The AWS smoke runbook gains section 20, the record of run J on `5f151ba5`: per-r
 ## 2026-11-28 Smoke fixture sends without Nagle, and a Troubleshooting entry (PX-014)
 
 The smoke fixture handler sets `disable_nagle_algorithm = True`. On Linux the proxied smoke calls took about 50 ms each with the old fixture and 3 to 4 ms with the setting, against about 1 ms direct; the stall was the fixture's second write waiting for the proxy's delayed ACK on a reused upstream connection. The install guide's Troubleshooting table gains a row for "proxied calls take about 40 ms more than direct calls". The AWS smoke runbook section 20.2 gains one dated note. No proxy code change. The older P0 fixture under `scripts/proxy-p0` is not changed: it is a pinned probe of the P0 spike, not the smoke upstream.
+
+## 2026-11-30 Release plumbing for the experimental Linux proxy assets (Q8 A)
+
+The release workflow now packs a `lodeline-proxy-<version>-<target>.tar.gz` for the two musl targets, keeps the proxy `.deb` and `.rpm` instead of removing them, and runs `packaging/check_proxy_package.sh` on each package before upload. The signed build manifest lists `lodeline-proxy` for those two targets and for no other target. The release notes call the proxy experimental, observe only and Linux only. `install.sh` and its profiles are unchanged. No proxy code, reason, field or wire change.
+
+The check reads each package and fails on a live `/etc/lodeline/proxy.yaml`, a missing unit or example config, or scripts that enable or start the service or load an SELinux module. It does not install the package, so "the service never starts" on the musl packages is shown by their scripts, not by a run. The musl proxy binary is started only by `lodeline-proxy --version` on the native Linux runners. Nothing was released: the next `v*` tag after a merge would publish the proxy, so the change waits for the Q2 vendor client run.
