@@ -311,6 +311,10 @@ DEB_LISTING = """drwxr-xr-x root/root 0 2026-01-01 00:00 ./
 """
 GOOD_SCRIPTS = """systemd-sysusers /usr/lib/sysusers.d/lodeline-proxy.conf
 systemctl daemon-reload
+deb-systemd-helper update-state lodeline-proxy.service
+deb-systemd-helper unmask lodeline-proxy.service
+deb-systemd-helper was-enabled lodeline-proxy.service
+systemctl preset lodeline-proxy.service
 if systemctl is-enabled lodeline-proxy.service; then deb-systemd-invoke try-restart lodeline-proxy.service; fi
 """
 
@@ -339,6 +343,8 @@ class CheckProxyPackageTests(unittest.TestCase):
             "enable now": (RPM_LISTING, GOOD_SCRIPTS + "systemctl --no-reload enable --now lodeline-proxy\n",
                            "enable or start"),
             "start": (RPM_LISTING, GOOD_SCRIPTS + "systemctl start lodeline-proxy.service\n", "enable or start"),
+            "deb enable": (DEB_LISTING, GOOD_SCRIPTS + "deb-systemd-helper enable lodeline-proxy.service\n",
+                           "enable or start"),
             "deb start": (DEB_LISTING, GOOD_SCRIPTS + "deb-systemd-invoke start lodeline-proxy.service\n",
                           "enable or start"),
             "semodule": (RPM_LISTING, GOOD_SCRIPTS + "semodule -i lodeline.pp\n", "SELinux"),
