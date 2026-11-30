@@ -25,7 +25,9 @@ check_text() {
     if printf '%s\n' "$paths" | grep -qx '/etc/lodeline/proxy.yaml'; then
         fail "the package ships a live /etc/lodeline/proxy.yaml"
     fi
-    if grep -Eq 'systemctl([[:space:]]+-[^[:space:]]+)*[[:space:]]+(enable|start)([[:space:]]|$)|deb-systemd-invoke[[:space:]]+(start|restart)([[:space:]]|$)' "$scripts"; then
+    # update-state, unmask, was-enabled, daemon-reload and `systemctl preset` stay allowed. An rpm
+    # `preset` follows the distribution default, which packages.yml checks on Rocky.
+    if grep -Eq 'systemctl([[:space:]]+-[^[:space:]]+)*[[:space:]]+(enable|start)([[:space:]]|$)|deb-systemd-helper[[:space:]]+enable([[:space:]]|$)|deb-systemd-invoke[[:space:]]+(start|restart)([[:space:]]|$)' "$scripts"; then
         fail "package scripts enable or start the service"
     fi
     if grep -q 'semodule' "$scripts"; then
