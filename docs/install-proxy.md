@@ -19,9 +19,10 @@ assumes a running `lodeline-server` with mutual TLS, set up as in
   observe only. It is not in `install.sh` or in the `lodeline-<version>-<target>`
   archives, and there is no macOS or Windows build. You can also build it
   yourself (section 3).
-- **No vendor client was measured through the proxy.** The client snippets in
-  section 11 follow each vendor's documentation. They are "documented to accept
-  this form; not tested through the proxy".
+- **Three vendor clients were measured through the proxy, once each, on macOS.**
+  Claude Code 2.1.332, Codex 0.172.0 and Cursor agent 2026.11.22 completed a tool
+  call against a fixture upstream. Other versions and other platforms are not
+  measured. The snippets in section 11 follow each vendor's documentation.
 - **Linux only.** The proxy builds its TLS code for unix only, so there is no
   Windows or macOS service. The first verification target is Rocky Linux 9. Nothing
   was run on x86_64.
@@ -548,10 +549,10 @@ The entry goes to stdout and a line naming the client's file goes to stderr. The
 command reads no config file, writes no file, makes no request and takes no token;
 it refuses a `--token-env` that looks like a token value.
 
-These snippets are **documented by the vendor and not tested through the proxy**.
+These snippets follow the vendor documentation and were not each checked against
+the runs listed in section 1.
 Vendor pages were read on 2026-11-26, with Claude Code 2.1.332 and codex-cli 0.172.0
-installed here (their help output was read for flag names; nothing was run
-against a proxy).
+installed here (their help output was read for flag names).
 
 Set the variable in the shell that starts the client:
 

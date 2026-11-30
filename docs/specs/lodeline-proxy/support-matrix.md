@@ -1,7 +1,7 @@
 # Lodeline Proxy P1 capability / 지원 표
 
 2026-10-10 · PX-004 산출물 · AC-15의 시험 기준 · 2026-11-26 관찰 주석 추가(origin/main 60b194dc) · 2026-11-28 헤더·batch 거절 계약 확정(소유자 결정 Q10).
-이 표는 "광고하거나 조용히 버리지 않는다"는 PX-004의 공개 표이며, 의도한 동작(decided)과 이 구현에서 관찰한 동작(`관찰` 주석, 시험 이름 포함)을 함께 적는다. **decided는 계약·결정 수준이며 vendor client로 측정한 것이 아니다.** 결정되지 않은 항목은 undecided나 [OPEN]으로 남기며 추정하지 않는다.
+이 표는 "광고하거나 조용히 버리지 않는다"는 PX-004의 공개 표이며, 의도한 동작(decided)과 이 구현에서 관찰한 동작(`관찰` 주석, 시험 이름 포함)을 함께 적는다. **decided는 계약·결정 수준이며 vendor client로 측정한 것이 아니다.** vendor client를 proxy 경유로 측정한 기록은 3절의 세 행뿐이며 각각 1회 실행이다. 결정되지 않은 항목은 undecided나 [OPEN]으로 남기며 추정하지 않는다.
 undecided 행이 남아 있으면 AC-15와 P1 완료 정의를 통과할 수 없다([spec.md](spec.md) AC-15). 이 표에는 undecided 행도 [OPEN] 항목도 없다(2026-11-28 소유자 결정 Q10으로 마지막 [OPEN] 네 곳을 닫았다).
 AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(소유자 판단이며 spec 변경이 아니다). 남은 이유는 [validation.md](validation.md)의 AC-15 행에 있다.
 
@@ -9,7 +9,7 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 
 | 라벨 | 의미 |
 |---|---|
-| measured | 실제 client 또는 fixture로 측정한 사실. 측정 대상(fixture/proxy)을 함께 적는다. 이 표의 client 측정은 모두 fixture 대상이며 vendor client를 proxy 경유로 측정한 기록은 없다 |
+| measured | 실제 client 또는 fixture로 측정한 사실. 측정 대상(fixture/proxy)을 함께 적는다. 이 표의 client 측정은 fixture 대상이고, vendor client를 proxy 경유로 측정한 기록은 3절의 Claude Code 2.1.332, Codex 0.172.0, Cursor agent 2026.11.22 행뿐이다(fixture upstream, macOS arm64, 각 1회 실행) |
 | documented | 공식 문서·명세 열람. 측정하지 않았다 |
 | decided | [decisions.md](decisions.md)·[contracts](contracts/README.md)에서 확정한 P1 동작. 라벨의 뜻은 구현 전과 같다. 이 구현에서 관찰한 결과는 행의 `관찰` 주석에 따로 적는다 |
 | unverified | 시험하지 않았다 |
@@ -59,9 +59,12 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 
 | Client | 상태 | 라벨 | 제한 |
 |---|---|---|---|
-| Claude Code 2.1.296 (macOS arm64) | initialize·tools/list(페이지)·tools/call·타임아웃 취소를 fixture 대상으로 측정. static bearer 전송, 재시도 없음 | measured | proxy 경유 아님; 1회 실행; OAuth·headless 권한 기본값(`--allowedTools` 없이)은 unverified; modern 요청 400 뒤 fallback이 실제 proxy에서도 같은지는 P1 검증 항목 |
+| Claude Code 2.1.296 (macOS arm64) | initialize·tools/list(페이지)·tools/call·타임아웃 취소를 fixture 대상으로 측정. static bearer 전송, 재시도 없음 | measured | proxy 경유 아님; 1회 실행; OAuth·headless 권한 기본값(`--allowedTools` 없이)은 unverified; modern 요청 400 뒤 fallback은 2.1.332에서 proxy 경유로 확인했다(아래 행) |
 | codex-cli 0.162.0 (macOS arm64) | handshake와 `tools/list`만 관찰. initialize에서 **2025-06-18**을 제시하고 fixture의 2025-11-25 응답을 허용 | measured (handshake only) | **P1 제한(M2, 사용자 결정):** 2025-06-18도 지원하는 upstream은 2025-06-18로 답하고 proxy가 이를 거절하므로 이 조합은 P1에서 동작하지 않는다. 취소·tool call·재시도는 인증 run이 없어 unverified |
 | rmcp 0.16 client | 이후 요청에 `MCP-Protocol-Version`을 보내지 않으므로 P1 미지원 | decided (m5) | 헤더 미전송은 measured |
+| Claude Code 2.1.332 (macOS arm64) | proxy 경유, fixture upstream, 1회 실행. modern 요청에 대한 빈 400은 `protocol_error`/`not_sent`/`modern_request_unsupported`로 기록됐고, client가 대체한 뒤 initialize, tools/list, tools/call이 모두 completed/success로 끝났다(2025-11-25) | measured (proxy 경유, fixture upstream, macOS arm64, 1회 실행) | 다른 버전·OS는 측정하지 않았다. 허용 도구를 echo 하나로 제한한 run이다 |
+| Codex 0.172.0 (macOS arm64) | proxy 경유, fixture upstream, 1회 실행. initialize, tools/list, tools/call 세 요청이 completed/success로 끝났다 | measured (proxy 경유, fixture upstream, macOS arm64, 1회 실행) | client가 2025-06-18을 먼저 제시했는지는 관찰할 수 없었다(감사 기록은 tools/list와 tools/call에서 2025-11-25). 다른 버전·OS는 측정하지 않았다 |
+| Cursor agent 2026.11.22 (macOS arm64) | proxy 경유, fixture upstream, 1회 실행. `mcp enable`, `mcp list-tools`, `-p`가 각각 session을 열었고 tools/call 1건이 completed/success로 끝났다. `/.well-known`과 `/register` 요청은 없었다 | measured (proxy 경유, fixture upstream, macOS arm64, 1회 실행) | scratch home에서는 browser login이 Keychain에 쓸 수 없어 API key로 실행했다. 다른 버전·OS는 측정하지 않았다 |
 | 그 외 client | 호환 주장 없음 | unverified | |
 
 ## 4. OS별 상태
@@ -81,7 +84,7 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 |---|---|
 | modern 요청, 인증됨 | HTTP 400, 빈 body, upstream 호출 수 0. 감사: method·protocol_version `unknown`인 start + protocol_error/not_sent/`modern_request_unsupported`. 원문 method·`_meta`·헤더 값 미기록 |
 | modern 요청, 미인증 | 401. B1 처리·invocation 이벤트 없음. upstream 호출 수 0 |
-| Claude Code가 400 뒤 `initialize` 2025-11-25로 대체 | 기대 결과이며 정상 세션이 수립된다(실제 proxy 경유 확인은 P1 검증 항목) |
+| Claude Code가 400 뒤 `initialize` 2025-11-25로 대체 | 기대 결과이며 정상 세션이 수립된다(Claude Code 2.1.332로 proxy 경유 1회 확인, 3절) |
 | client `initialize` 2025-06-18 제시, upstream이 2025-11-25로 응답 | initialize가 upstream에 그대로 전달(호출 수 1), 응답 bytes 재작성 없이 중계, 세션 수립 |
 | client `initialize` 2025-06-18 제시, upstream이 2025-06-18로 응답 | downstream에 전달하지 않음, initialize id에 고정 `-32603`(HTTP 200), upstream session DELETE, protocol_error/sent/`upstream_version_unsupported` |
 | initialize 이후 헤더가 누락이거나 알려진 구버전 값 | HTTP 400과 빈 body, upstream 호출 수 0. 감사는 `protocol_error`/`not_sent`이고 저장되는 reason은 없다(2026-11-28 소유자 결정 Q10). 시험: `crates/lodeline-proxy/tests/mcp_relay.rs`의 `missing_or_legacy_version_header_after_initialize_is_an_empty_400`, `crates/lodeline-proxy/src/invocation_sink.rs`의 `a_version_header_refusal_is_stored_as_protocol_error_not_sent_without_a_reason`. 협상값도 알려진 구버전 목록도 아닌 값이나 중복 헤더는 modern 경로로 분류되어(`crates/lodeline-proxy/src/mcp/classify.rs`의 `HeaderVersion::from_headers`) 위 modern 행의 응답과 감사(`modern_request_unsupported`)를 따른다 |
