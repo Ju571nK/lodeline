@@ -389,7 +389,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_release_notes_call_the_proxy_experimental_observe_only_and_linux_only(self):
         start = WORKFLOW.index("## Lodeline Proxy")
-        section = WORKFLOW[start:WORKFLOW.index("\n\n", start + 400)]
+        section = WORKFLOW[start:WORKFLOW.index("\n          EOF", start)]
         for word in ("experimental", "observe", "Linux", "install.sh"):
             self.assertIn(word, section)
 
