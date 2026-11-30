@@ -393,7 +393,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         for word in ("experimental", "observe", "Linux", "install.sh"):
             self.assertIn(word, section)
 
-    def test_only_release_yml_names_the_proxy_release_assets(self):
+    def test_install_sh_does_not_offer_the_proxy(self):
         install = (ROOT / "install.sh").read_text(encoding="utf-8")
         self.assertNotIn("lodeline-proxy", install)
 
