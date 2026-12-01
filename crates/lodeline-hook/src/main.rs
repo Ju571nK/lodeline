@@ -977,7 +977,7 @@ fn cmd_verify(agent: &str) -> i32 {
     // unreadable by the command meant to read it.
     let Some(aitool) = verify_aitool(agent) else {
         eprintln!("lodeline-hook verify: unsupported --agent '{agent}' (expected: claude-code, codex, cursor, antigravity)");
-        return 1; // usage error — distinct from drift (2) / baseline_absent (3) / clean (0)
+        return 1; // usage error, distinct from drift (2) / baseline_absent (3) / clean (0)
     };
 
     if agent == "codex" {

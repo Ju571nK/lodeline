@@ -1032,7 +1032,7 @@ mod tests {
         assert!(dangerous_toggles(&reasons).is_empty());
     }
 
-    /// #147 — the reason variants named here map into DANGEROUS_TOGGLE_KINDS
+    /// #147: the reason variants named here map into DANGEROUS_TOGGLE_KINDS
     /// through kind_key(); `every_dangerous_toggle_kind_is_a_kind_key_output`
     /// holds the other direction.
     #[test]

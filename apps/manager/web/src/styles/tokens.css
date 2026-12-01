@@ -1,6 +1,7 @@
 /*
  * Design tokens from apps/manager/docs/specs/2026-05-16-ui-ux-design.md §6.
- * Severity hex values are binding semantics — do not repurpose them.
+ * Severity hex values keep their severity meaning. The critical red also
+ * serves as the error and destructive color (error alerts, destructive button).
  */
 @theme {
   /* Backgrounds */

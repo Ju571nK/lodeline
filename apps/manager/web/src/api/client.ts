@@ -7,7 +7,7 @@
  *     callers can pattern-match without re-parsing the body.
  *
  * Base URL: relative `/api/v1/*` in both dev (Vite proxy → :8080) and prod
- * (same-origin to the Go binary).
+ * (same-origin to the lodeline-manager server).
  */
 
 export const API_BASE = '/api/v1';

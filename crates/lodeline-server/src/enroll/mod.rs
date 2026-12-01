@@ -45,7 +45,7 @@ pub struct EnrollState {
     /// mTLS fleet member may redeem a token; `Some([])` ⇒ deny-all.
     pub issuer_fingerprints: Option<Vec<String>>,
     /// Serializes the whole mint critical section:
-    /// issuer-check → CN-check → reserve(token) → sign → allowlist → audit.
+    /// issuer-check → CN-check → reserve(token) → sign → audit → allowlist.
     pub mint: Mutex<()>,
     /// #553: the enrollment listener's pre-check of `tokens_path`.
     pub index: index::TokenIndex,

@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 
 /// True if this evidence matches `/v1/meta.alerts_definition_default` (issue #21):
 /// AiGuardRiskAssessed in {high, critical} + the additional alert kinds.
-/// Held in sync with `routes/meta.rs::alerts_definition_default` by two tests below.
+/// Held in sync with `routes/meta.rs::alerts_definition_default()` by two tests below.
 fn is_alert_evidence(ev: &Evidence) -> bool {
     match ev {
         Evidence::AiGuardRiskAssessed { bucket, score, .. } => {
