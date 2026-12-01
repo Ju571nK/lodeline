@@ -9,7 +9,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Changed
 
-- A command line usage error of `lodeline`, `lodeline-sender`, `lodeline-server` and `lodeline-sign` no longer repeats the argument that caused it: the message names the command and points to its `--help`, as `lodeline-proxy` already does. Exit codes, `--help` and `--version` are unchanged.
+- A usage error of `lodeline`, `lodeline-sender`, `lodeline-server` and `lodeline-sign` no longer repeats the argument that caused it: the message names the command and points to its `--help`, like the one from `lodeline-proxy`. Exit codes, `--help` and `--version` are unchanged.
 
 ## [0.24.0] - 2026-12-01
 
