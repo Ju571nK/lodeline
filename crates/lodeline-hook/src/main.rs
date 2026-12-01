@@ -960,6 +960,7 @@ fn drift_exit_code(kind: DriftKind) -> i32 {
 
 /// The agents `verify` reads a baseline for. `install::agent_format` must accept the
 /// same names (held by `verify_accepts_exactly_the_agents_install_writes`).
+// TODO(#120 follow-on): consolidate with install::agent_format when grok gains verify support.
 fn verify_aitool(agent: &str) -> Option<lodeline_core::event::AiTool> {
     use lodeline_core::event::AiTool;
     match agent {
