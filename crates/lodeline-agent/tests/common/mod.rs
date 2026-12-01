@@ -103,11 +103,28 @@ pub async fn recv_bounded<T>(
 }
 
 /// Where a bounded test is, for the failure message when it is cut off.
-#[derive(Default)]
 pub struct Steps {
     step: std::sync::Mutex<&'static str>,
     context: std::sync::Mutex<Option<Box<dyn Fn() -> String + Send>>>,
     last: std::sync::Mutex<String>,
+    born: std::time::Instant,
+    /// Milliseconds since `born` of the last heartbeat tick, plus one; zero
+    /// means no tick yet.
+    beat: std::sync::atomic::AtomicU64,
+    runtime: std::sync::Mutex<Option<tokio::runtime::Handle>>,
+}
+
+impl Default for Steps {
+    fn default() -> Self {
+        Self {
+            step: Default::default(),
+            context: Default::default(),
+            last: Default::default(),
+            born: std::time::Instant::now(),
+            beat: Default::default(),
+            runtime: Default::default(),
+        }
+    }
 }
 
 impl Steps {
@@ -137,13 +154,53 @@ impl Steps {
         }
     }
 
+    /// Tick every second on the test's runtime. A stale tick at the bound
+    /// means the workers were starved; a fresh one means the `block_on` thread
+    /// sat in a synchronous call or a future was slow.
+    fn start_heartbeat(self: &std::sync::Arc<Self>, handle: tokio::runtime::Handle) {
+        *self.runtime.lock().unwrap() = Some(handle.clone());
+        let steps = self.clone();
+        handle.spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+            loop {
+                tick.tick().await;
+                let ms = steps.born.elapsed().as_millis() as u64;
+                steps
+                    .beat
+                    .store(ms + 1, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+    }
+
+    fn runtime_line(&self) -> String {
+        let beat = self.beat.load(std::sync::atomic::Ordering::Relaxed);
+        let heartbeat = if beat == 0 {
+            "heartbeat never ticked".to_string()
+        } else {
+            let age_ms = (self.born.elapsed().as_millis() as u64).saturating_sub(beat - 1);
+            format!("heartbeat last ticked {:.1}s ago", age_ms as f64 / 1000.0)
+        };
+        let runtime = self.runtime.lock().unwrap();
+        match runtime.as_ref() {
+            Some(handle) => {
+                let metrics = handle.metrics();
+                format!(
+                    "{heartbeat}, runtime: {} workers, {} alive tasks",
+                    metrics.num_workers(),
+                    metrics.num_alive_tasks()
+                )
+            }
+            None => heartbeat,
+        }
+    }
+
     fn describe(&self) -> String {
         let step = *self.step.lock().unwrap();
         let mut extra = self.fresh();
         if extra.is_empty() {
             extra = self.last.lock().unwrap().clone();
         }
-        format!("stuck at step {step:?}. {extra}")
+        format!("stuck at step {step:?}. {extra} ({})", self.runtime_line())
     }
 }
 
@@ -167,6 +224,7 @@ where
                 .enable_all()
                 .build()
                 .unwrap();
+            worker_steps.start_heartbeat(rt.handle().clone());
             rt.block_on(body(worker_steps.clone()));
             worker_steps.at("runtime drop");
             drop(rt);
@@ -241,13 +299,17 @@ pub async fn start_bounded(steps: &Steps, builder: TestAgentBuilder) -> TestAgen
     agent
 }
 
-/// Abort the agent task and wait, bounded, for it to end. The caller drops the
-/// agent afterwards, which is the last step before the runtime drop.
+/// Abort the agent task and wait, bounded, for it to end. Each part that can
+/// block is its own step: signal, join, read the events. The caller drops the
+/// agent afterwards, which removes the agent dir; that is the last step before
+/// the runtime drop, named "remove the agent dir".
 /// The events summary is snapshotted here, before the temp dir goes.
 pub async fn stop_bounded(steps: &Steps, agent: &mut TestAgent) {
-    steps.at("stop the agent");
+    steps.at("signal the agent");
     agent.join.abort();
+    steps.at("join the agent");
     let ended = tokio::time::timeout(WAIT_BOUND, &mut agent.join).await;
+    steps.at("read the events");
     let seen = events_seen(&agent.events_dir);
     steps.context({
         let seen = seen.clone();
@@ -257,5 +319,5 @@ pub async fn stop_bounded(steps: &Steps, agent: &mut TestAgent) {
         ended.is_ok(),
         "the agent task did not end within {WAIT_BOUND:?}. {seen}"
     );
-    steps.at("drop the agent");
+    steps.at("remove the agent dir");
 }
