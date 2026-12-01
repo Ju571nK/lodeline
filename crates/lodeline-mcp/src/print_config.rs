@@ -167,7 +167,8 @@ mod tests {
     #[test]
     fn unknown_client_is_error_with_hint() {
         let err = render_config("/x/lodeline-mcp", Some("nano")).unwrap_err();
-        assert!(err.contains("unknown client 'nano'"));
+        assert!(err.contains("unknown client"));
+        assert!(!err.contains("nano"));
         assert!(err.contains("codex"));
         assert!(err.contains("hermes"));
         assert!(err.contains("openclaw"));
