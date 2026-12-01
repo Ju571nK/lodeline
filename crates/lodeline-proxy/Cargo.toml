@@ -26,6 +26,7 @@ tracing-subscriber = { workspace = true }
 time = { workspace = true }
 uuid = { workspace = true }
 clap = { workspace = true }
+lodeline-cli-guard = { path = "../lodeline-cli-guard" }
 tokio = { workspace = true }
 getrandom = "0.2"
 # Registry key derivations (T-13b). Already in Cargo.lock (sha2 0.10, as lodeline-proxy-api).

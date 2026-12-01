@@ -21,6 +21,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }
+lodeline-cli-guard = { path = "../lodeline-cli-guard" }
 time = { workspace = true }
 ed25519-dalek = { workspace = true }
 data-encoding = { workspace = true }

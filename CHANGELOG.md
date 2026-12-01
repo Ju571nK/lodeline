@@ -7,6 +7,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+### Changed
+
+- A usage error of `lodeline`, `lodeline-sender`, `lodeline-server` and `lodeline-sign` no longer repeats the argument that caused it: the message names the command and points to its `--help`, like the one from `lodeline-proxy`. Exit codes, `--help` and `--version` are unchanged.
+
 ## [0.24.0] - 2026-12-01
 
 **Upgrade.** Scores do not change for the same files: no scoring rule or rule pack parser rule changed

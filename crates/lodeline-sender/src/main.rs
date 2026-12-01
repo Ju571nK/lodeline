@@ -1,5 +1,4 @@
 use anyhow::Result;
-use clap::Parser;
 use lodeline_core::paths::default_sender_config;
 use lodeline_sender::cli::{Cli, Command};
 use lodeline_sender::config::SenderConfig;
@@ -46,7 +45,7 @@ async fn main() -> Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    let cli = Cli::parse();
+    let cli = lodeline_cli_guard::parse::<Cli>();
     let config_given = cli.config.clone();
     let config_path = cli.config.unwrap_or_else(default_sender_config);
     match cli.command {

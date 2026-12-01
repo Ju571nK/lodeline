@@ -1,6 +1,5 @@
 //! Lodeline agent — tokio runtime + system integration.
 
-use clap::Parser;
 #[cfg(feature = "operator-cli")]
 use lodeline_agent::assess_cli;
 use lodeline_agent::control::{default_control_pipe_name, default_control_socket};
@@ -12,7 +11,7 @@ use lodeline_core::host_meta::HostIdClaim;
 use lodeline_core::state::HashCache;
 
 fn main() -> anyhow::Result<()> {
-    let cli = cli::Cli::parse();
+    let cli = lodeline_cli_guard::parse::<cli::Cli>();
     let control_socket = cli
         .control_socket
         .clone()

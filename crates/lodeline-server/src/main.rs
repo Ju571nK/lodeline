@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use clap::Parser;
 use lodeline_server::allowlist;
 use lodeline_server::app::{build_router_with_proxy, AppState, SharedState};
 use lodeline_server::cli::{Cli, Command};
@@ -16,7 +15,7 @@ fn main() -> Result<()> {
         .init();
     // rustls 0.23 needs an explicit crypto provider; we built with the `ring` feature.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let cli = Cli::parse();
+    let cli = lodeline_cli_guard::parse::<Cli>();
     match cli.command {
         Command::Serve { config } => {
             let cfg = ServerConfig::load(&config)

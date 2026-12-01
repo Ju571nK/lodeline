@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use clap::Parser;
 use lodeline_signer::cli::{Cli, Command};
 use lodeline_signer::{inspect, keygen, manifest, sign, verify, verify_audit};
 use time::format_description::well_known::Rfc3339;
@@ -10,7 +9,7 @@ fn parse_rfc3339(s: &str, what: &str) -> Result<OffsetDateTime> {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = lodeline_cli_guard::parse::<Cli>();
     match cli.command {
         Command::Keygen { id, out } => {
             let f = keygen::keygen(&id, &out)?;

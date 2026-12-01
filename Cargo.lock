@@ -1966,6 +1966,7 @@ dependencies = [
  "if-addrs",
  "insta",
  "libc",
+ "lodeline-cli-guard",
  "lodeline-core",
  "lodeline-diag",
  "mac_address",
@@ -1991,6 +1992,13 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "lodeline-cli-guard"
+version = "0.24.0"
+dependencies = [
+ "clap",
 ]
 
 [[package]]
@@ -2099,6 +2107,7 @@ dependencies = [
  "hyper 1.9.0",
  "hyper-util",
  "libc",
+ "lodeline-cli-guard",
  "lodeline-proxy-api",
  "rusqlite",
  "rustls",
@@ -2185,6 +2194,7 @@ dependencies = [
  "ed25519-dalek",
  "http 1.4.0",
  "libc",
+ "lodeline-cli-guard",
  "lodeline-core",
  "lodeline-diag",
  "lodeline-fleet-api",
@@ -2225,6 +2235,7 @@ dependencies = [
  "http 1.4.0",
  "insta",
  "libc",
+ "lodeline-cli-guard",
  "lodeline-core",
  "lodeline-fleet-api",
  "lodeline-proxy-api",
@@ -2262,6 +2273,7 @@ dependencies = [
  "clap",
  "data-encoding",
  "ed25519-dalek",
+ "lodeline-cli-guard",
  "lodeline-core",
  "rand_core 0.6.4",
  "serde",
