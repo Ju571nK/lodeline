@@ -255,7 +255,7 @@ async fn enroll(args: &Args, env: &Env<'_>) -> R<()> {
     // E1: the file.
     let parsed = match file::read(&args.file, now) {
         Ok(p) => p,
-        Err(m) => return die(2, format!("{}: {m}", args.file.display())),
+        Err(m) => return die(2, format!("enrollment file: {m}")),
     };
     for w in &parsed.warnings {
         env.warn(w);

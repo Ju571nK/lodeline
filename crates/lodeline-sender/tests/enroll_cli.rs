@@ -40,10 +40,19 @@ mod unix {
         let out = enroll(&[p.as_os_str()]);
         assert_eq!(out.status.code(), Some(2), "{out:?}");
         let err = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            err.contains("host.json") && !err.contains("12345678"),
-            "{err}"
-        );
+        assert!(!err.contains("12345678"), "{err}");
+        assert!(out.stdout.is_empty());
+    }
+
+    #[test]
+    fn a_token_given_as_the_path_is_never_printed() {
+        const TOKEN_SHAPED: &str =
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let out = enroll(&[TOKEN_SHAPED.as_ref()]);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!err.contains(TOKEN_SHAPED), "{err}");
+        assert!(err.contains("enrollment file"), "{err}");
         assert!(out.stdout.is_empty());
     }
 

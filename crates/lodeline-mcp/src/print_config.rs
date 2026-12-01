@@ -93,8 +93,8 @@ pub fn render_config(exe: &str, client: Option<&str>) -> Result<String, String> 
         Some("claude") | Some("claude-code") | Some("claude-desktop") => Ok(claude_block(exe)),
         Some("hermes") | Some("hermes-agent") => Ok(hermes_block(exe)),
         Some("openclaw") => Ok(openclaw_block(exe)),
-        Some(other) => Err(format!(
-            "unknown client '{other}' — supported: {CLIENTS} (or omit for all)"
+        Some(_) => Err(format!(
+            "unknown client (the name is not echoed, it may hold a token); supported: {CLIENTS} (or omit for all)"
         )),
     }
 }
@@ -167,7 +167,8 @@ mod tests {
     #[test]
     fn unknown_client_is_error_with_hint() {
         let err = render_config("/x/lodeline-mcp", Some("nano")).unwrap_err();
-        assert!(err.contains("unknown client 'nano'"));
+        assert!(err.contains("unknown client"));
+        assert!(!err.contains("nano"));
         assert!(err.contains("codex"));
         assert!(err.contains("hermes"));
         assert!(err.contains("openclaw"));
