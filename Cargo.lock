@@ -1994,6 +1994,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lodeline-cli-guard"
+version = "0.24.0"
+dependencies = [
+ "clap",
+]
+
+[[package]]
 name = "lodeline-core"
 version = "0.24.0"
 dependencies = [

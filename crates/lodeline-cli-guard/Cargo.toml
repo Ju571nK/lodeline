@@ -1,0 +1,12 @@
+[package]
+name = "lodeline-cli-guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Shared clap parse helper: a usage error never echoes the offending argument."
+publish = false
+
+[dependencies]
+clap = { workspace = true }
