@@ -37,6 +37,7 @@ key and secret files (private files owned by `lodeline-proxy`, mode 0600), run
 `systemctl enable --now lodeline-proxy`. The SELinux domain for the proxy is
 deferred to hardware verification; until then it runs unconfined.
 The operator and user guide, from certificates to client setup, is [docs/install-proxy.md](../docs/install-proxy.md).
+The proxy `.deb` and `.rpm` are experimental release assets, checked by `packaging/check_proxy_package.sh` before upload.
 
 Across a reboot the proxy ages spool rows by wall clock, so it orders itself after
 `time-sync.target`. That target only waits when a wait service is enabled.

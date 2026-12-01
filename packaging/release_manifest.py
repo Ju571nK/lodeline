@@ -23,14 +23,21 @@ TARGETS = (
 BINARIES = ("lodeline", "lodeline-sender", "lodeline-server", "lodeline-sign", "lodeline-mcp", "lodeline-hook")
 # Each release archive per target, by name prefix, and the binaries it must hold. Each prefix is
 # also the binary whose `--version` the native verifier checks.
-PACKAGES = {"lodeline": BINARIES, "lodeline-manager": ("lodeline-manager",)}
+PACKAGES = {"lodeline": BINARIES, "lodeline-manager": ("lodeline-manager",),
+            "lodeline-proxy": ("lodeline-proxy",)}
+# A package missing here builds for every target. The proxy is an experimental Linux asset.
+PACKAGE_TARGETS = {"lodeline-proxy": ("x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl")}
 MAX_BINARY_BYTES = 256 * 1024 * 1024
+
+
+def packages_for(target):
+    return [package for package in PACKAGES if target in PACKAGE_TARGETS.get(package, TARGETS)]
 
 
 def archive_name(version, target, package="lodeline"):
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", version):
         raise ValueError("invalid release version")
-    if target not in TARGETS:
+    if target not in PACKAGE_TARGETS.get(package, TARGETS):
         raise ValueError("unsupported release target")
     suffix = ".zip" if target.endswith("-windows-msvc") else ".tar.gz"
     return f"{package}-{version}-{target}{suffix}"
@@ -82,7 +89,7 @@ def extract_binaries(dist, version, target, work, package="lodeline"):
 
 def extract_target(dist, version, target, work):
     files = {}
-    for package in PACKAGES:
+    for package in packages_for(target):
         files.update(extract_binaries(dist, version, target, work, package))
     return files
 
@@ -97,7 +104,7 @@ def validate_manifest(path, git_sha=None):
     entries = manifest["artifacts"]
     pairs = [(entry["name"], entry["target"]) for entry in entries]
     expected = {(name, target) for target in TARGETS
-                for binaries in PACKAGES.values() for name in binaries}
+                for package in packages_for(target) for name in PACKAGES[package]}
     if len(pairs) != len(expected) or set(pairs) != expected:
         raise ValueError(f"manifest must contain exactly {len(expected)} unique name/target pairs")
     if any(not re.fullmatch(r"[0-9a-f]{64}", entry["blake3"]) for entry in entries):
@@ -106,7 +113,8 @@ def validate_manifest(path, git_sha=None):
 
 
 def sign(dist, version, key, git_sha, run_url, signer=None):
-    expected = {archive_name(version, target, package) for target in TARGETS for package in PACKAGES}
+    expected = {archive_name(version, target, package)
+                for target in TARGETS for package in packages_for(target)}
     found = {path.name for path in dist.iterdir() if path.name.endswith((".tar.gz", ".zip"))}
     if found != expected:
         raise ValueError(f"archive set mismatch: missing={sorted(expected - found)}, extra={sorted(found - expected)}")
@@ -137,7 +145,7 @@ def verify(dist, version, target, git_sha):
     with tempfile.TemporaryDirectory(prefix="lodeline-verify-") as temp:
         work = Path(temp)
         binaries = extract_target(dist, version, target, work)
-        for name in PACKAGES:
+        for name in packages_for(target):
             result = subprocess.run([str(binaries[name]), "--version"], check=True,
                                     capture_output=True, text=True)
             if result.stdout.strip() != f"{name} {version}":

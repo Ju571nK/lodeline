@@ -92,6 +92,18 @@ jobs:
           cp README.md LICENSE NOTICE "$dist/" 2>/dev/null || true
           tar -czf "${dist}.tar.gz" "$dist"
 
+      - name: Package proxy (Linux, experimental)
+        if: ${{ endsWith(matrix.target, '-linux-musl') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#v}"
+          dist="lodeline-proxy-${ver}-${{ matrix.target }}"
+          mkdir "$dist"
+          cp "target/${{ matrix.target }}/release/lodeline-proxy" LICENSE NOTICE config/proxy.example.yaml "$dist/"
+          cp packaging/proxy/README.md "$dist/README.md"
+          tar -czf "${dist}.tar.gz" "$dist"
+
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -228,9 +240,16 @@ jobs:
           for f in pkgs/*; do
             case "$f" in *~*) mv "$f" "${f//\~/-}" ;; esac
           done
-          # The proxy is not released until T-16; remove then.
-          rm -f pkgs/lodeline-proxy*
           ls -l pkgs/
+
+      # rpm is installed here so the check can read .rpm files on the runner.
+      - name: Check the proxy packages
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y rpm
+          for f in pkgs/lodeline-proxy*; do
+            packaging/check_proxy_package.sh "$f"
+          done
 
       - uses: actions/upload-artifact@v7
         with:
@@ -415,6 +434,15 @@ jobs:
           Each package ships a hardened, disabled-by-default systemd unit + config example.
           (`armv7` is supported by `packaging/build.sh --target armv7-unknown-linux-gnueabihf`
           but is not built in CI.)
+
+          ## Lodeline Proxy (experimental, Linux)
+
+          `lodeline-proxy` is an experimental MCP relay that records tool calls and never blocks
+          them (observe only). It is Linux only, for x86_64 and aarch64: the
+          `lodeline-proxy-<version>-<target>.tar.gz` archive and `.deb` / `.rpm` packages. The
+          packages install the service disabled and ship no live config. `install.sh` does not
+          install it, and there is no macOS or Windows build. See
+          [docs/install-proxy.md](https://github.com/Ju571nK/lodeline/blob/main/docs/install-proxy.md).
           EOF
           # Tags with a pre-release suffix (e.g. v0.1.0-rc.1) are marked
           # --prerelease so they don't become "latest" — install.sh won't pick

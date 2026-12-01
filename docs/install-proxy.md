@@ -14,9 +14,11 @@ assumes a running `lodeline-server` with mutual TLS, set up as in
 
 ## 1. Status: read this first
 
-- **Not released.** The proxy is not a release asset: the release workflow
-  removes the `lodeline-proxy` packages and leaves the binary out of the
-  archives. You build it yourself (section 3).
+- **Experimental release asset.** Each release carries a `lodeline-proxy`
+  tarball, `.deb` and `.rpm` for Linux on x86_64 and aarch64. The proxy is
+  observe only. It is not in `install.sh` or in the `lodeline-<version>-<target>`
+  archives, and there is no macOS or Windows build. You can also build it
+  yourself (section 3).
 - **Three vendor clients were measured through the proxy, once each, on macOS.**
   Claude Code 2.1.332, Codex 0.172.0 and Cursor agent 2026.11.22 completed a tool
   call against a fixture upstream. Other versions and other platforms are not
@@ -84,7 +86,17 @@ The proxy checks the resolved addresses on every request. A refusal is a 502 wit
 
 ## 3. Get the binary
 
-There is no download. Build from source (Rust 1.88 or newer):
+Download the Linux asset for your architecture from the release page: the
+`lodeline-proxy-<version>-<target>.tar.gz` archive (a binary, an example config and
+no service), or the `.deb` or `.rpm` package. The packages install the service
+disabled and ship no live config. Check a download before you use it:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify <file> --repo Ju571nK/lodeline
+```
+
+To build from source instead (Rust 1.88 or newer):
 
 ```sh
 git clone https://github.com/Ju571nK/lodeline.git && cd lodeline
