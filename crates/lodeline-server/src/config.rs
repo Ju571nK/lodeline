@@ -27,7 +27,6 @@ pub struct ProxyConfig {
     /// from every other CA in that bundle.
     pub ca_path: PathBuf,
     /// Durable proxy registry file (JSON, atomically written).
-    // OPEN: moves to the S4 ledger DB.
     pub registry_path: PathBuf,
     /// Allow creating an empty registry when `registry_path` does not exist.
     /// Default false: a missing file is a boot error (a lost registry must not
@@ -44,7 +43,6 @@ pub struct ProxyConfig {
     /// written). Default: `proxy-state.json` next to `registry_path`. A missing
     /// file starts empty (warning); a corrupt, symlinked or group/world
     /// accessible one is a boot error.
-    // OPEN: moves to the S4 ledger DB.
     #[serde(default)]
     pub state_path: Option<PathBuf>,
     /// Accept a state store that is behind the management audit (the audit

@@ -55,7 +55,7 @@
 //!   because that is not a schema rule. lodeline-server must check that every entry
 //!   belongs to the authenticated proxy.
 //!
-//! This crate has no I/O and no dependency beyond `serde`/`serde_json`.
+//! This crate has no I/O and no dependency beyond `serde`, `serde_json` and `sha2`.
 
 #[macro_use]
 mod macros;
