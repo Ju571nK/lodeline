@@ -18,8 +18,8 @@
 //!   is `Send` but not `Sync`; the mutex makes [`Ledger`] `Send + Sync` and also
 //!   serialises batches in-process (SQLite allows one writer anyway). Calls block
 //!   on disk I/O: the HTTP handler must use `spawn_blocking`. Each batch is one
-//!   `BEGIN IMMEDIATE` transaction; a read-only S5 connection can be added later
-//!   without changing this (WAL readers do not block the writer).
+//!   `BEGIN IMMEDIATE` transaction; the S5 read connections are separate (WAL
+//!   readers do not block the writer).
 //! * **All or nothing.** Any conflict, cap hit or storage error rolls the whole
 //!   batch back; `accepted`/`duplicate` are returned only after `COMMIT`.
 //! * **Errors echo nothing.** [`LedgerError`] carries only indexes, event ids the

@@ -1,6 +1,6 @@
 //! Lodeline Phase 2 sender process.
 //!
-//! See `docs/superpowers/specs/2026-05-08-lodeline-design.md` §3.8.
+//! See `docs/install-server.md` for how the sender runs and enrolls.
 
 pub mod agent_ipc;
 pub mod batch_reader;

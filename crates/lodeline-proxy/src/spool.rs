@@ -3379,7 +3379,7 @@ mod tests {
     }
 
     /// The server opens a tail gap up to `last_assigned_sequence -
-    /// unsent_events` (ledger L-gaps, 2026-10-21). That end never names a
+    /// unsent_events` (docs/specs/lodeline-proxy/decisions.md, 2026-10-21). That end never names a
     /// sequence a power loss can take back: a row that is not durable yet was
     /// never handed out, so it is still counted as unsent.
     #[test]

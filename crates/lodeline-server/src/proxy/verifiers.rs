@@ -12,8 +12,8 @@
 //! fingerprint set is the one exception: it is retained from the last good
 //! load, but only to keep rejecting those certs on host routes (the safe
 //! direction), never to authenticate anything. A change is picked up on
-//! SIGHUP or, lazily, when the file's (mtime, length, inode) differs at the
-//! next management request. A boot-time error refuses to start.
+//! SIGHUP or, lazily, when the file's `Stamp` differs at the next management
+//! request. A boot-time error refuses to start.
 //!
 //! Editing the file: write a new file and `rename` it over the old one (tmp +
 //! rename), or send SIGHUP after an in-place edit. An in-place edit is also
