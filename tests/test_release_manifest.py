@@ -360,6 +360,47 @@ class CheckProxyPackageTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(reason, result.stderr)
 
+    def test_the_scripts_cargo_deb_generates_for_a_disabled_unit_pass(self):
+        generated = (ROOT / "tests" / "fixtures" / "cargo_deb_proxy_scripts.txt").read_text(encoding="utf-8")
+        result = self.check(DEB_LISTING, generated)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_was_enabled_guard_for_the_same_unit_allows_its_enable(self):
+        guarded = ("if deb-systemd-helper debian-installed lodeline-proxy.service; then\n"
+                   "\tif deb-systemd-helper --quiet was-enabled lodeline-proxy.service; then\n"
+                   "\t\tdeb-systemd-helper enable lodeline-proxy.service >/dev/null || true\n"
+                   "\tfi\nfi\n")
+        self.assertEqual(self.check(DEB_LISTING, guarded).returncode, 0)
+
+    def test_an_enable_without_its_own_was_enabled_guard_fails(self):
+        other = "lodeline-sender.service"
+        cases = {
+            "bare": "deb-systemd-helper enable lodeline-proxy.service\n",
+            "other unit guard": f"if deb-systemd-helper --quiet was-enabled {other}; then\n"
+                                "\tdeb-systemd-helper enable lodeline-proxy.service\nfi\n",
+            "after the fi": "if deb-systemd-helper --quiet was-enabled lodeline-proxy.service; then\n"
+                            "\ttrue\nfi\ndeb-systemd-helper enable lodeline-proxy.service\n",
+            "inside another if": "if deb-systemd-helper --quiet was-enabled lodeline-proxy.service; then\n"
+                                 "\tif [ -d /run/systemd/system ]; then\n"
+                                 "\t\tdeb-systemd-helper enable lodeline-proxy.service\n\tfi\nfi\n",
+            "else branch": "if deb-systemd-helper --quiet was-enabled lodeline-proxy.service; then\n"
+                           "\ttrue\nelse\n\tdeb-systemd-helper enable lodeline-proxy.service\nfi\n",
+            "systemctl enable now": "if deb-systemd-helper --quiet was-enabled lodeline-proxy.service; then\n"
+                                    "\tsystemctl enable --now lodeline-proxy\nfi\n",
+            "invoke start": "if deb-systemd-helper --quiet was-enabled lodeline-proxy.service; then\n"
+                            "\tdeb-systemd-invoke start lodeline-proxy.service\nfi\n",
+        }
+        for name, scripts in cases.items():
+            with self.subTest(name):
+                result = self.check(DEB_LISTING, GOOD_SCRIPTS + scripts)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("enable or start", result.stderr)
+
+    def test_try_restart_and_stop_still_pass(self):
+        scripts = ("deb-systemd-invoke try-restart lodeline-proxy.service\n"
+                   "deb-systemd-invoke stop lodeline-proxy.service\n")
+        self.assertEqual(self.check(DEB_LISTING, scripts).returncode, 0)
+
     def test_a_missing_or_unknown_package_is_an_error(self):
         for args in ([], ["/nonexistent/lodeline-proxy.rpm"], ["pkg.tar"]):
             with self.subTest(args=args):
