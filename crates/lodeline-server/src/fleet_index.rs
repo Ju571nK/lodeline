@@ -110,7 +110,7 @@ pub struct HourlyBuckets {
     pub watcher_degraded: [u32; 24],
     pub sender_lag_critical: [u32; 24],
     /// Events matching `/v1/meta.alerts_definition_default` (issue #21).
-    /// Kept in sync with `fleet_index_update::is_alert_evidence`.
+    /// Held in sync with `fleet_index_update::is_alert_evidence` by tests in that file.
     pub alerts: [u32; 24],
 }
 

@@ -85,6 +85,17 @@ pub struct Key {
     bytes: [u8; 32],
 }
 
+// Compile-time check that `Key` is not `Clone`: if it were, `f` would match two
+// impls and the inference of `_` would be ambiguous.
+const _: () = {
+    trait AmbiguousIfClone<A> {
+        fn f() {}
+    }
+    impl<T> AmbiguousIfClone<()> for T {}
+    impl<T: Clone> AmbiguousIfClone<u8> for T {}
+    let _ = <Key as AmbiguousIfClone<_>>::f;
+};
+
 impl fmt::Debug for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Key(<redacted>)")
@@ -301,6 +312,11 @@ mod tests {
     fn test_key() -> Key {
         Key::from_bytes(*b"fixture-only-key-not-a-secret-00")
     }
+    #[test]
+    fn key_debug_output_hides_the_bytes() {
+        assert_eq!(format!("{:?}", test_key()), "Key(<redacted>)");
+    }
+
     fn other_key() -> Key {
         Key::from_bytes(*b"fixture-only-key-not-a-secret-01")
     }

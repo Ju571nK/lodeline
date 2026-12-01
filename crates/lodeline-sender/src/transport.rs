@@ -35,6 +35,11 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// link of about 70 kbit/s. It stays under the 300 second default policy poll interval.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
+const _: () = assert!(
+    REQUEST_TIMEOUT.as_secs() < crate::config::default_policy_poll_secs().as_secs(),
+    "a request must time out before the next policy poll is due"
+);
+
 /// Longest server text, in bytes, that a dead-letter event may hold.
 pub const MAX_STORED_SERVER_TEXT: usize = 512;
 

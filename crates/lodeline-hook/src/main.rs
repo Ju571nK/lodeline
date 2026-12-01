@@ -958,23 +958,26 @@ fn drift_exit_code(kind: DriftKind) -> i32 {
     }
 }
 
-fn cmd_verify(agent: &str) -> i32 {
+/// The agents `verify` reads a baseline for. `install::agent_format` must accept the
+/// same names (held by `verify_accepts_exactly_the_agents_install_writes`).
+fn verify_aitool(agent: &str) -> Option<lodeline_core::event::AiTool> {
     use lodeline_core::event::AiTool;
+    match agent {
+        "claude-code" => Some(AiTool::ClaudeCode),
+        "codex" => Some(AiTool::Codex),
+        "cursor" => Some(AiTool::Cursor),
+        "antigravity" => Some(AiTool::Antigravity),
+        _ => None,
+    }
+}
 
-    // TODO(#120 follow-on): consolidate this agent→AiTool table with install::agent_format
-    // when grok gains verify support — keep the two in sync until then.
+fn cmd_verify(agent: &str) -> i32 {
     // #208 added antigravity, which now writes a baseline like the others; verify
     // must accept every agent install writes one for, or the baseline is
     // unreadable by the command meant to read it.
-    let aitool = match agent {
-        "claude-code" => AiTool::ClaudeCode,
-        "codex" => AiTool::Codex,
-        "cursor" => AiTool::Cursor,
-        "antigravity" => AiTool::Antigravity,
-        other => {
-            eprintln!("lodeline-hook verify: unsupported --agent '{other}' (expected: claude-code, codex, cursor, antigravity)");
-            return 1; // usage error — distinct from drift (2) / baseline_absent (3) / clean (0)
-        }
+    let Some(aitool) = verify_aitool(agent) else {
+        eprintln!("lodeline-hook verify: unsupported --agent '{agent}' (expected: claude-code, codex, cursor, antigravity)");
+        return 1; // usage error — distinct from drift (2) / baseline_absent (3) / clean (0)
     };
 
     if agent == "codex" {
@@ -1050,5 +1053,25 @@ mod tests {
         assert_eq!(drift_exit_code(CommandDrift), 2);
         assert_eq!(drift_exit_code(MatcherDrift), 2);
         assert_eq!(drift_exit_code(FailModeDrift), 2);
+    }
+
+    #[test]
+    fn verify_accepts_exactly_the_agents_install_writes() {
+        for agent in [
+            "claude-code",
+            "codex",
+            "cursor",
+            "antigravity",
+            "grok",
+            "gemini",
+            "continue",
+            "nonsense",
+        ] {
+            assert_eq!(
+                verify_aitool(agent).is_some(),
+                install::agent_format(agent).is_some(),
+                "verify and install disagree on `{agent}`"
+            );
+        }
     }
 }
