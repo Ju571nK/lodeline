@@ -27,6 +27,7 @@ tracing-subscriber = { workspace = true }
 time = { workspace = true }
 uuid = { workspace = true }
 clap = { workspace = true }
+lodeline-cli-guard = { path = "../lodeline-cli-guard" }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 parking_lot = { workspace = true }

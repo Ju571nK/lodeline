@@ -69,7 +69,7 @@ fn a_stray_argument_is_not_echoed() {
 fn a_value_in_the_wrong_slot_is_not_echoed() {
     assert_guarded(&["demo", "typed", "--kind", TOKEN], "demo typed --help");
     assert_guarded(&["demo", "pos", TOKEN], "demo pos --help");
-    assert_guarded(&["demo", "--unknown", TOKEN, "plain"], "demo --help");
+    assert_guarded(&["demo", "--unknown", TOKEN, "plain"], "demo plain --help");
 }
 
 #[test]

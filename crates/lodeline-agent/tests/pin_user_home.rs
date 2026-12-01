@@ -32,7 +32,7 @@ fn a_relative_or_missing_pin_stops_the_command_before_the_agent_starts() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{bad}: {err}");
         assert!(
-            err.contains("--pin-user-home") && err.contains(bad),
+            err.contains("lodeline run --help") && !err.contains(bad),
             "{err}"
         );
         assert!(

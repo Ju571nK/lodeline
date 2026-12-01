@@ -1,5 +1,6 @@
 //! A usage error of `lodeline` never echoes the offending argument value.
 
+// home-isolation: exempt (clap rejects every command line here before the binary reads a home)
 use std::process::Command;
 
 const TOKEN_SHAPED: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

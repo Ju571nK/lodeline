@@ -548,7 +548,8 @@ async fn config_put_has_no_token_argument() {
         .await;
     assert_eq!(bad.status.code(), Some(2));
     assert!(
-        stderr(&bad).contains("unexpected argument '--token'"),
+        stderr(&bad).contains("lodeline-server proxy config-put --help")
+            && !stderr(&bad).contains("--token"),
         "{}",
         stderr(&bad)
     );

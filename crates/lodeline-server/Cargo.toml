@@ -29,6 +29,7 @@ tracing-subscriber = { workspace = true }
 time = { workspace = true, features = ["parsing"] }
 uuid = { workspace = true }
 clap = { workspace = true }
+lodeline-cli-guard = { path = "../lodeline-cli-guard" }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 axum = { workspace = true, features = ["query"] }
