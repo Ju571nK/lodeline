@@ -93,20 +93,9 @@ async fn start_agent(steps: &Steps, policy: &str) -> TestAgent {
     agent
 }
 
-/// Stop the agent and wait, bounded, for its task to end.
-async fn stop_agent(steps: &Steps, agent: TestAgent) {
-    steps.at("stop the agent");
-    agent.join.abort();
-    let ended = tokio::time::timeout(WAIT_BOUND, agent.join).await;
-    let seen = events_seen(&agent.events_dir);
-    steps.context({
-        let seen = seen.clone();
-        move || seen.clone()
-    });
-    assert!(
-        ended.is_ok(),
-        "the agent task did not end within {WAIT_BOUND:?}. {seen}"
-    );
+/// Stop the agent and wait, bounded, for its task to end, then remove its dir.
+async fn stop_agent(steps: &Steps, mut agent: TestAgent) {
+    common::stop_bounded(steps, &mut agent).await;
     drop(agent.td);
     steps.at("drop the runtime");
 }

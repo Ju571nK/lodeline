@@ -24,7 +24,7 @@ fn it_graceful_shutdown_drains_queue() {
             steps.at("wait for drained events");
             tokio::time::sleep(Duration::from_millis(500)).await;
             let events = agent.read_all_events();
-            steps.at("drop the agent");
+            steps.at("remove the agent dir");
             assert!(!events.is_empty(), "expected at least one drained event");
         },
     );
