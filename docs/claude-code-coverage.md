@@ -2,7 +2,7 @@
 
 This page was checked against the Claude Code settings reference on 2026-11-14, with Claude Code 2.1.323 installed, and lists each security-relevant key on that page as assessed, reported, or not read. Lodeline measures the posture these keys describe. It does not block anything and it does not change a Claude Code setting.
 
-The key list comes from the settings index at https://code.claude.com/docs/en/settings-reference.md. Hook behavior comes from https://code.claude.com/docs/en/hooks.md, and precedence from https://code.claude.com/docs/en/settings.md. Keys that only change appearance, notifications, input handling, model choice, effort or telemetry display are left out of the table because they carry no security posture. A key that appears on the settings page after this date is not read until this page is updated.
+The key list comes from the settings index at https://code.claude.com/docs/en/settings-reference.md. Hook behavior comes from https://code.claude.com/docs/en/hooks.md, and precedence from https://code.claude.com/docs/en/settings.md. Keys that only change appearance, notifications, input handling, model choice, effort or telemetry display are left out of the table because they carry no security posture. A settings key that appears on the settings page after this date is not read until the parser handles it. A hook under an event name added after this date is still scored, because Lodeline reads hook events by key.
 
 ## Statuses
 
@@ -15,7 +15,7 @@ The key list comes from the settings index at https://code.claude.com/docs/en/se
 | File | Rows it feeds |
 |---|---|
 | `~/.claude/settings.json` | User |
-| `<repo>/.claude/settings.json`, `<repo>/.claude/settings.local.json`, and the `settings.local.json` at the repository root | Project |
+| `<repo>/.claude/settings.json`, `<repo>/.claude/settings.local.json`, and the `.claude/settings.local.json` at the repository root when a session starts in a folder below it (not on Windows) | Project |
 | `~/.claude/settings.local.json` | Project, only for a project whose folder is the home folder |
 | `~/.claude.json` (user and local MCP servers), `<repo>/.mcp.json` | User, Project |
 | `managed-settings.json`, `managed-settings.d/*.json`, `managed-mcp.json` in the managed folder | User and Project (see below) |
@@ -25,7 +25,7 @@ The key list comes from the settings index at https://code.claude.com/docs/en/se
 
 The managed folder is `/Library/Application Support/ClaudeCode` on macOS, `C:\Program Files\ClaudeCode` on Windows and `/etc/claude-code` elsewhere. The macOS property list, the Windows registry (both the machine-wide `HKLM` key and the per-user `HKCU` key), server-managed settings and the parent settings an embedding host passes to Claude Code are not read. Claude Code ranks the managed sources from highest to lowest as server-managed settings, then the macOS property list or the `HKLM` key, then the managed files, then the `HKCU` key. By default it applies only the highest-ranked source that delivers a policy key, so on a host that has a source above the files, the managed files may not be in force. Lodeline does not read the project task list `.claude/scheduled_tasks.json`, which Claude Code saves when feature-flag fetching is off: its format is not documented, and Claude Code 2.1.329 changed how saved scheduled tasks are stored (https://code.claude.com/docs/en/scheduled-tasks.md and https://code.claude.com/docs/en/changelog.md, read on 2026-11-26). A reason read from a managed file carries the label `(managed file)`.
 
-When `lodeline scan` runs in the home folder, the home's `.claude/settings.json` is read as a project file, so the project-only keys are reported from it too.
+When `lodeline scan` runs in the home folder, the home's `.claude/settings.json` and the hooks of its skills, subagents and commands are read by the user row and are not scored again in the home folder's project row. The project row still reads `~/.claude/settings.local.json`. A `CLAUDE_CONFIG_DIR` redirect changes this, as described below.
 
 `CLAUDE_CONFIG_DIR` is honored for the user row, which reads `settings.json` in that folder and no `settings.local.json`. Claude Code's user scope is `settings.json` only; a `~/.claude/settings.local.json` is the local file of a session started in the home folder, so it feeds only the project row of the home folder. Settings passed with `--settings` are runtime state and are not read.
 
@@ -58,7 +58,7 @@ Command files are read as skill files are. The skills page says a command file i
 | `hooks[].matcher` | user, project, managed | An empty, `*` or `.*` matcher gives `broad_matcher`, unless every handler in the group has an `if` rule that narrows it. |
 | `hooks[].hooks[].if` | user, project, managed | A handler whose `if` rule names one tool with a non-wildcard argument narrows its group. |
 | `disableAllHooks` | user, project, managed | `true` drops the hook reasons and the `statusLine`, `subagentStatusLine` and `fileSuggestion` reasons of the files below it. Only a managed `true` drops managed hooks. |
-| `allowedHttpHookUrls` | user, project, managed | The lists merge. An `http` hook whose URL no pattern can match, or any `http` hook when the list is empty, gives no `hook_forwards_tool_calls`. A pattern the documentation leaves open keeps the hook reported. |
+| `allowedHttpHookUrls` | user, project, managed | The lists merge. An `http` hook whose URL no pattern can match, or any `http` hook when the list is empty, gives no `hook_forwards_tool_calls`. A pattern the documentation leaves open keeps the hook reported. The list gates user and project hooks. A hook from a managed file is scored without it, so a non-loopback `http` hook there is reported even when the list excludes its URL. |
 | `permissions.allow` | user, project, managed | A rule that is `*:*`, ends in `:*`, has a wildcard argument (`Bash(*)`, `Bash(.*)`, `Bash(*:*)`), or names every tool of one MCP server (`mcp__github__*`) gives `permissions_allow_broad`. A narrower rule such as `Bash(rm:*)` does not. |
 | `permissions.deny` | user, project, managed | A file with a `permissions` object and no `deny` key, or an empty `deny` list, gives `permissions_deny_empty`. A file with no `permissions` object gives it only when its `hooks` object is not empty. A `deny` value that is not a list gives nothing. The user row combines the user and managed lists. A project row reads the project files only. |
 | `permissions.defaultMode` | user, project, managed | `auto`, `bypassPermissions` and `acceptEdits` give an auto-approval finding. It weighs 4.0 for `bypassPermissions` (a HIGH reading alone), 2.0 for `acceptEdits` and 1.5 for `auto`. `default`, `plan` and `dontAsk` do not. `auto` and `bypassPermissions` from a project or local file are ignored, as Claude Code ignores them. With no effective value in the user row, the row assumes the built-in `auto` of Claude Code 2.1.283 and later. |

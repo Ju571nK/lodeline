@@ -31,7 +31,7 @@ TOOL         SCOPE               SCORE  BUCKET    TOP FINDINGS
 claude-code  user-global           7.5  critical  no_sandbox, broad_matcher (+1 more)
 cursor       application:cursor    2.5  medium    mcp_server_local_command, no_sandbox
 
-5 tools not configured: antigravity, claude-desktop, codex, continue-dev, gemini
+6 tools not configured: antigravity, claude-desktop, codex, continue-dev, gemini, grok
 
 How to reduce
   no_sandbox                     The agent runs with no sandbox boundary — enable the tool's sandbox or limit what it can run.
@@ -60,18 +60,24 @@ Runs on your machine · no account · nothing leaves the box · macOS / Linux / 
 The misconfigurations that turn a helpful agent into a foothold:
 
 - **No sandbox** — the agent runs with full reach into your host. `no_sandbox`
-- **Wildcard hooks** — a `.*` `PreToolUse` matcher that lets any tool call through, or a hook that runs a destructive inline command. `broad_matcher` · `destructive_in_inline_command`
+- **Wildcard hooks**: a `.*` `PreToolUse` matcher that runs a hook on every tool call, or a hook that runs a destructive inline command. `broad_matcher` · `destructive_in_inline_command`
 - **Local-command MCP servers** — an MCP server set to auto-launch a shell or binary, whether it comes from an `mcp.json` file or from Claude Code's `~/.claude.json`. `mcp_server_local_command`
 - **Project settings that run commands.** A repo's `.claude/settings.json` that enables plugins, sets a helper command, redirects traffic through `env`, or registers a marketplace. `project_settings_plugin_enabled` · `project_settings_helper_command` · `project_settings_env_override` · `project_settings_ui_command` · `project_settings_marketplace`
 - **Empty deny lists** — permissions that look configured but block nothing. `permissions_deny_empty`
 - **Prompt-injection in instruction files** — directives planted to steer the agent off-task.
 
-Across the agents you actually run: **Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Continue.dev, Claude Desktop.**
+Across the agents you actually run: **Claude Code, Codex, Cursor, Gemini CLI, Grok Build, Antigravity, Continue.dev, Claude Desktop.**
 
 [Claude Code coverage](docs/claude-code-coverage.md) lists each security-relevant Claude Code setting as assessed, reported or not read. [Codex coverage](docs/codex-coverage.md) does the same for Codex.
 
-It re-scores the moment a config changes — a clean repo at `0 / low` jumps to
-`critical` the instant a risky hook lands.
+The daemon re-scores a config when a watched file changes, so a clean repo at
+`0 / low` moves up as soon as a risky hook lands. Whether it reaches `critical`
+(7 or more) depends on what else the config holds. The default policy watches the
+Claude Code, Codex, Continue.dev and Claude Desktop files and Cursor's application
+storage, plus the project files of repos it knows. Other files, such as the
+user-level Gemini, Grok Build and Antigravity configs and Cursor's hook files,
+are read when the daemon starts and at its assessment every 24 hours, unless your
+policy adds a target for them.
 
 ---
 
@@ -93,7 +99,7 @@ rolls up across machines, so one view tells you which host is riskiest and why �
 optionally shipped to your SIEM and a fleet dashboard.
 
 That's the **fleet** side: a client agent on every machine, hash-anchored events
-over mTLS to a central server, signed policy pushed back down, read-only MCP for
+over mTLS to a central server, signed policy that each host pulls from the server, read-only MCP for
 operators. You can enroll a host from one file that the web console makes, and an
 enrolled host on Linux or macOS can renew its own client certificate before it
 expires. It's there when you need it and invisible when you don't.
@@ -123,7 +129,7 @@ Full guide: [docs/install-personal.md](docs/install-personal.md).
 `lodeline-mcp` exposes the score over plain MCP, so an AI client can read its own
 posture and explain it:
 
-- `lodeline-check` — this host only (the default a coding agent registers): `my_risk`, `my_guard_detail`, `my_findings`
+- `lodeline-check`: this host only (the default a coding agent registers): `my_risk`, `my_guard_detail`, `my_findings`, and `assess`, which previews a proposed command or MCP server definition against local policy without running it
 - `lodeline-fleet` — read-only fleet view for operators (GET only)
 
 No vendor plugin, no write path by construction.
@@ -134,11 +140,12 @@ No vendor plugin, no write path by construction.
 
 A small Rust agent watches the config and posture files on each machine, hashes
 them, and emits JSONL posture events. Locally that's all you need. For a fleet,
-`lodeline-sender` ships those events over mTLS to `lodeline-server`, which feeds your
-SIEM and the optional `lodeline-manager` dashboard ([`apps/manager`](apps/manager/README.md)) and
-pushes signed policy back.
+`lodeline-sender` ships those events over mTLS to `lodeline-server`, which stores them
+as per-host JSONL files your SIEM can ingest and serves a read-only API to the
+optional `lodeline-manager` dashboard ([`apps/manager`](apps/manager/README.md)).
+The sender also polls the server for signed policy and hands it to the agent.
 
-The workspace has twelve crates with clear roles (`lodeline-agent`, `lodeline-sender`,
+The workspace has 15 crates with clear roles (`lodeline-agent`, `lodeline-sender`,
 `lodeline-server`, `lodeline-mcp`, `lodeline-hook`, `lodeline-signer`, `lodeline-core`,
 and others). `lodeline-core` is `forbid(unsafe_code)`. Built on rustls, ed25519,
 blake3, notify, and axum.
