@@ -1,6 +1,5 @@
 use clap::{Parser, Subcommand};
 use lodeline_cli_guard::parse_from;
-use std::ffi::OsString;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -77,17 +76,16 @@ fn the_help_topic_path_is_followed() {
     assert_guarded(&["demo", "help", "nested", TOKEN], "demo nested --help");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_non_utf8_argument_is_not_echoed_or_a_panic() {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt;
-        let bad = OsString::from_vec(vec![b'x', 0xff, b'y']);
-        let args = vec![OsString::from("demo"), OsString::from("plain"), bad];
-        let e = parse_from::<Cli, _>(args).expect_err("usage error");
-        assert_eq!(e.exit_code(), 2);
-        assert!(e.to_string().contains("demo plain --help"));
-    }
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let bad = OsString::from_vec(vec![b'x', 0xff, b'y']);
+    let args = vec![OsString::from("demo"), OsString::from("plain"), bad];
+    let e = parse_from::<Cli, _>(args).expect_err("usage error");
+    assert_eq!(e.exit_code(), 2);
+    assert!(e.to_string().contains("demo plain --help"));
 }
 
 #[test]
