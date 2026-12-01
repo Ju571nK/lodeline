@@ -1063,7 +1063,7 @@ mod tests {
     fn every_dangerous_toggle_kind_is_a_kind_key_output() {
         let source = include_str!("rubric.rs");
         let start = source.find("fn kind_key(").expect("kind_key present");
-        let body = &source[start..start + source[start..].find("\n}\n").expect("fn end")];
+        let body = &source[start..start + source[start..].find("\n}").expect("fn end")];
         let outputs: std::collections::BTreeSet<&str> = body
             .split('"')
             .skip(1)

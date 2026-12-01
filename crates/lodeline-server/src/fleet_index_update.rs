@@ -416,7 +416,7 @@ mod tests {
         let start = source
             .find("fn is_alert_evidence")
             .expect("function present");
-        let body = &source[start..start + source[start..].find("\n}\n").expect("function end")];
+        let body = &source[start..start + source[start..].find("\n}").expect("function end")];
 
         let mut accepted = Vec::new();
         for part in body.split("Evidence::").skip(1) {
