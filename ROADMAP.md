@@ -6,7 +6,7 @@ merge SHA for each shipped phase.
 
 ## Status
 
-- **0.23.x, alpha.** The latest release is 0.23.0 (2026-11-27). The event
+- **0.24.x, alpha.** The latest release is 0.24.0 (2026-12-01). The event
   schema and CLI surface can still change between minor releases.
   `schema_version` in every event lets downstream consumers detect this.
 - **Platforms.** macOS, Linux and Windows at runtime. Some Linux refinements are marked
@@ -15,8 +15,8 @@ merge SHA for each shipped phase.
   names, for example `enroll` and certificate renewal are not available there.
 - **Schema.** Event `schema_version` is `1`.
 - **Proxy.** Lodeline Proxy is at phase P1: the P0 contracts closed on
-  2026-10-11, the P1 implementation is under way, and `lodeline-proxy` is
-  still not a release asset. See the
+  2026-10-11, the P1 implementation is under way, and since 0.24.0
+  `lodeline-proxy` is an experimental Linux release asset. See the
   [specification and implementation plan](docs/specs/lodeline-proxy/README.md).
 
 ## v0.15: a scan you can trust on a real machine
