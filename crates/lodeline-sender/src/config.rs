@@ -73,7 +73,7 @@ fn default_max_batch_events() -> usize {
 fn default_max_batch_bytes() -> usize {
     1024 * 1024
 }
-fn default_policy_poll_secs() -> Duration {
+pub(crate) const fn default_policy_poll_secs() -> Duration {
     Duration::from_secs(300)
 }
 

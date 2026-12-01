@@ -381,6 +381,30 @@ mod tests {
     }
 
     #[test]
+    fn probe_path_hash_is_blake3_prefix_and_64_lowercase_hex() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("s.jsonl");
+        std::fs::write(&file, "x").unwrap();
+        let cap = ProbeCapRt {
+            max_entries: 256,
+            max_depth: 3,
+            budget: std::time::Duration::from_millis(50),
+        };
+        let pr = probe_dirs("codex_sessions", &[dir.path().to_path_buf()], &cap);
+        let hash = pr.path_hash.expect("a session file was found");
+        let hex = hash.strip_prefix("blake3:").expect("blake3: prefix");
+        assert_eq!(hex.len(), 64);
+        assert!(hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+        assert_eq!(
+            hex,
+            blake3::hash(file.to_string_lossy().as_bytes())
+                .to_hex()
+                .as_str()
+        );
+        assert!(!hash.contains("s.jsonl"));
+    }
+
+    #[test]
     fn probe_dirs_missing_dir_reports_error() {
         let cap = ProbeCapRt {
             max_entries: 8,

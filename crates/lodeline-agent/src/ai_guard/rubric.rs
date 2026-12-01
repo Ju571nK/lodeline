@@ -164,8 +164,9 @@ pub fn dangerous_toggles(reasons: &[AiGuardReason]) -> std::collections::BTreeSe
 #[derive(Debug, Clone)]
 pub struct Rubric {
     /// kind_key → weight. Keys are static strings owned by the rubric
-    /// module (returned by `kind_key()`). Defaults populate all 40 known
-    /// kinds; with_overrides() may replace values but never adds keys.
+    /// module (returned by `kind_key()`). Defaults populate every known
+    /// kind (`rubric_defaults_all_kinds_present` pins the count);
+    /// with_overrides() may replace values but never adds keys.
     pub weights: HashMap<&'static str, f32>,
     /// Subset of `weights` whose value came from an operator override
     /// (vs hardcoded default). Used by doctor to display `*` marker.
@@ -1031,9 +1032,9 @@ mod tests {
         assert!(dangerous_toggles(&reasons).is_empty());
     }
 
-    /// #147 — the four declared dangerous kinds match the kind_key() outputs of
-    /// their corresponding reason variants exactly (guards against drift between
-    /// DANGEROUS_TOGGLE_KINDS and kind_key()).
+    /// #147: the reason variants named here map into DANGEROUS_TOGGLE_KINDS
+    /// through kind_key(); `every_dangerous_toggle_kind_is_a_kind_key_output`
+    /// holds the other direction.
     #[test]
     fn dangerous_toggle_kinds_match_kind_key_outputs() {
         assert!(
@@ -1053,6 +1054,25 @@ mod tests {
         assert!(DANGEROUS_TOGGLE_KINDS.contains(&kind_key(
             &AiGuardReason::UnattendedScheduledTask { name: "x".into() }
         )));
+    }
+
+    /// Every DANGEROUS_TOGGLE_KINDS entry is a string kind_key() can return, so
+    /// a renamed or mistyped kind cannot sit in the list as a dead entry. Reads
+    /// the snake_case literals of kind_key's own body.
+    #[test]
+    fn every_dangerous_toggle_kind_is_a_kind_key_output() {
+        let source = include_str!("rubric.rs");
+        let start = source.find("fn kind_key(").expect("kind_key present");
+        let body = &source[start..start + source[start..].find("\n}").expect("fn end")];
+        let outputs: std::collections::BTreeSet<&str> = body
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+            .collect();
+        for kind in DANGEROUS_TOGGLE_KINDS {
+            assert!(outputs.contains(kind), "`{kind}` is not a kind_key output");
+        }
     }
 
     /// #191 — an unattended scheduled task weighs 2.5.

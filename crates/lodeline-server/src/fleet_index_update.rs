@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 
 /// True if this evidence matches `/v1/meta.alerts_definition_default` (issue #21):
 /// AiGuardRiskAssessed in {high, critical} + the additional alert kinds.
-/// MUST stay in sync with the JSON in `routes/meta.rs::alerts_definition_default()`.
+/// Held in sync with `routes/meta.rs::alerts_definition_default()` by two tests below.
 fn is_alert_evidence(ev: &Evidence) -> bool {
     match ev {
         Evidence::AiGuardRiskAssessed { bucket, score, .. } => {
@@ -402,6 +402,52 @@ mod tests {
             to: "poll".into(),
             reason: "r".into(),
         }));
+    }
+
+    /// The other direction of the guard above: every evidence variant that
+    /// `is_alert_evidence` accepts must be listed in `alerts_definition_default`.
+    /// A variant cannot be enumerated here, so read the match arms of the function
+    /// itself and compare their snake_case names with the meta definition.
+    #[test]
+    fn every_kind_is_alert_evidence_accepts_is_in_meta_alerts_definition() {
+        use crate::routes::meta::alerts_definition_default;
+
+        let source = include_str!("fleet_index_update.rs");
+        let start = source
+            .find("fn is_alert_evidence")
+            .expect("function present");
+        let body = &source[start..start + source[start..].find("\n}").expect("function end")];
+
+        let mut accepted = Vec::new();
+        for part in body.split("Evidence::").skip(1) {
+            let name: String = part
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect();
+            let mut snake = String::new();
+            for (i, c) in name.chars().enumerate() {
+                if c.is_ascii_uppercase() && i > 0 {
+                    snake.push('_');
+                }
+                snake.push(c.to_ascii_lowercase());
+            }
+            accepted.push(snake);
+        }
+        accepted.sort();
+
+        let def = alerts_definition_default();
+        let mut listed: Vec<String> = def
+            .evidence_kinds
+            .iter()
+            .chain(def.additional_kinds.iter())
+            .cloned()
+            .collect();
+        listed.sort();
+
+        assert_eq!(
+            accepted, listed,
+            "is_alert_evidence accepts kinds that alerts_definition_default does not list, or the reverse"
+        );
     }
 
     fn ev(evidence: Evidence, sev: Severity, ts: time::OffsetDateTime) -> Event {
