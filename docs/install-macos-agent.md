@@ -373,13 +373,13 @@ Three alignment rules (each is a real failure mode found in testing):
 1. **`events_dir`** = the agent's `--events-dir`, or the sender tails an empty dir.
 2. **`host_id`** = the agent's `host_id`, or every batch is rejected.
 3. **`agent_control`** = the agent's control socket path (matters only for
-   policy push / control plane).
+   the sender polls the server for signed policy and hands it to the agent over this socket).
 
 ---
 
-## 8. Verify the keystore (only for pushed policy)
+## 8. Verify the keystore (only for fleet signed policy)
 
-If you use the control plane (server-pushed signed policy), the agent verifies
+If you use the control plane (signed policy that the sender polls from the server and hands to the agent), the agent verifies
 signatures against a keystore. Put the **public** key from the operator's
 signing key (`lodeline-sign keygen` produced `ed25519_pubkey_b64`) at the keystore
 path (section 3):
@@ -394,7 +394,7 @@ path (section 3):
 ```
 
 Without it the agent runs fine in Phase-1 mode (local `policy.yaml`); it just
-logs `keystore unavailable` and rejects any pushed policy. Plain local operation
+logs `keystore unavailable` and rejects any signed policy it is handed. Plain local operation
 does **not** need a keystore.
 
 ---
@@ -407,7 +407,7 @@ does **not** need a keystore.
 | Permission denied writing state/events as your user | System default paths need root | Pass `--state-db`/`--events-dir` to writable paths (§3) |
 | Sender: server rejects all events | `host_id` ≠ agent's | Align `host_id` (§6, §7) |
 | Sender tails nothing | `events_dir` ≠ agent's `--events-dir` | Match them (§7) |
-| `keystore unavailable` warning | No keystore file | Expected if not using pushed policy (§8) |
+| `keystore unavailable` warning | No keystore file | Expected if not using fleet signed policy (§8) |
 | Control plane / `lodeline show stats` can't connect | socket path mismatch | Align `agent_control` with `--control-socket` (§7) |
 
 ---
