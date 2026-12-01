@@ -64,6 +64,14 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_systemd_units.py -v
       - name: rpm uninstall scriptlet regressions
         run: python3 -m unittest discover -s tests -p test_rpm_uninstall_scriptlet.py -v
+      - name: ci workflow regressions
+        run: python3 -m unittest discover -s tests -p test_ci_workflow.py -v
+      - name: diag dependency ban
+        if: runner.os == 'Linux'
+        run: sh scripts/ci/check-diag-deps.sh
+      - name: release feature check
+        if: runner.os == 'Linux'
+        run: sh scripts/ci/check-release-features.sh
       - name: rustfmt
         run: cargo fmt --all -- --check
       - name: clippy
