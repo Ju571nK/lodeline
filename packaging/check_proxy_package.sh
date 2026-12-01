@@ -13,6 +13,39 @@ fail() {
     exit 1
 }
 
+# The debhelper block for a unit that is not enabled on install only re-enables a unit the admin
+# already enabled. `deb-systemd-helper enable UNIT` is allowed only when the innermost open `if` is
+# `if deb-systemd-helper --quiet was-enabled UNIT; then` for the same UNIT.
+only_guarded_enables() {
+    awk '
+        function trim(line) { sub(/^[ \t]+/, "", line); return line }
+        {
+            line = trim($0)
+            if (line ~ /^(else|elif)([ \t;]|$)/ && depth > 0) { guard[depth] = ""; next }
+            if (line ~ /^fi([ \t;]|$)/) { if (depth > 0) depth--; next }
+            if (line ~ /^if[ \t]/) {
+                if (line !~ /;[ \t]*fi[ \t]*$/) {
+                    depth++
+                    guard[depth] = ""
+                    if (match(line, /^if deb-systemd-helper --quiet was-enabled [^ \t;]+; then[ \t]*$/)) {
+                        n = split(line, w, /[ \t;]+/)
+                        guard[depth] = w[5]
+                    }
+                    next
+                }
+            }
+            if (line ~ /deb-systemd-helper[ \t]+enable([ \t]|$)/) {
+                if (line !~ /^deb-systemd-helper[ \t]+enable[ \t]/) { bad = 1; next }
+                n = split(line, w, /[ \t]+/)
+                unit = ""
+                for (i = 3; i <= n; i++) if (w[i] !~ /^-/) { unit = w[i]; break }
+                if (depth == 0 || guard[depth] == "" || guard[depth] != unit) bad = 1
+            }
+        }
+        END { exit bad }
+    ' "$1"
+}
+
 check_text() {
     listing=$1 scripts=$2
     paths=$(awk '{ print $NF }' "$listing" | sed 's|^\./|/|')
@@ -27,7 +60,8 @@ check_text() {
     fi
     # update-state, unmask, was-enabled, daemon-reload and `systemctl preset` stay allowed. An rpm
     # `preset` follows the distribution default, which packages.yml checks on Rocky.
-    if grep -Eq 'systemctl([[:space:]]+-[^[:space:]]+)*[[:space:]]+(enable|start)([[:space:]]|$)|deb-systemd-helper[[:space:]]+enable([[:space:]]|$)|deb-systemd-invoke[[:space:]]+(start|restart)([[:space:]]|$)' "$scripts"; then
+    if grep -Eq 'systemctl([[:space:]]+-[^[:space:]]+)*[[:space:]]+(enable|start)([[:space:]]|$)|deb-systemd-invoke[[:space:]]+(start|restart)([[:space:]]|$)' "$scripts" ||
+        ! only_guarded_enables "$scripts"; then
         fail "package scripts enable or start the service"
     fi
     if grep -q 'semodule' "$scripts"; then
