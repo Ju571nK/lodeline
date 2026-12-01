@@ -418,7 +418,7 @@ fn emit_allow(adapter: &dyn adapters::HookAdapter, exit: &emit::Exit) -> ! {
 }
 
 fn main() {
-    let cli = Cli::parse();
+    let cli = lodeline_cli_guard::parse::<Cli>();
     match cli.cmd {
         Cmd::ClaudeCode {
             capture,

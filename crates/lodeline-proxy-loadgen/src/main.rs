@@ -196,7 +196,7 @@ async fn run_cmd(a: RunArgs) -> anyhow::Result<()> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    match Cli::parse().cmd {
+    match lodeline_cli_guard::parse::<Cli>().cmd {
         Cmd::Serve { listen } => {
             anyhow::ensure!(
                 listen.ip().is_loopback(),

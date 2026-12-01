@@ -19,6 +19,7 @@ path = "src/main.rs"
 lodeline-proxy-api = { path = "../lodeline-proxy-api" }
 anyhow = { workspace = true }
 clap = { workspace = true }
+lodeline-cli-guard = { path = "../lodeline-cli-guard" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

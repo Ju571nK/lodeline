@@ -9,7 +9,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Changed
 
-- A usage error of `lodeline`, `lodeline-sender`, `lodeline-server` and `lodeline-sign` no longer repeats the argument that caused it: the message names the command and points to its `--help`, like the one from `lodeline-proxy`. Exit codes, `--help` and `--version` are unchanged.
+- A usage error of `lodeline`, `lodeline-sender`, `lodeline-server`, `lodeline-sign`, `lodeline-hook` and `lodeline-proxy-loadgen` no longer repeats the argument that caused it: the message names the command and points to its `--help`, like the one from `lodeline-proxy`. Exit codes, `--help` and `--version` are unchanged. `lodeline-mcp --print-config` no longer repeats an unknown client name, and `lodeline-sender enroll` no longer prints the path of an enrollment file it cannot read.
 
 ## [0.24.0] - 2026-12-01
 
