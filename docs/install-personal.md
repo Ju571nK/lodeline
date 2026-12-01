@@ -9,11 +9,11 @@ The **personal profile** installs everything you need to monitor your own machin
 | Component | Role |
 |-----------|------|
 | `lodeline` (agent daemon) | Watches AI agent config files, scores risk, evaluates rules |
-| `lodeline-mcp` (local mode) | Exposes `my_risk` / `my_guard_detail` MCP tools to an AI client |
+| `lodeline-mcp` (local mode) | Exposes `my_risk`, `my_guard_detail`, `my_findings` and `assess` MCP tools to an AI client |
 | `lodeline-hook` | PreToolUse hook — observe tool calls and optionally enforce deny rules |
-| `lodeline-rules-basic` (built-in) | Built-in parsers that assess AI-tool config files and produce risk scores / posture — active with no config needed. **No built-in `hook_deny_rules`**: enforcement (lodeline-hook blocking) requires you to supply a `rule-packs.yaml`. |
+| `lodeline-rules-basic` (built-in) | Built-in parsers that assess AI-tool config files and produce risk scores / posture, active with no config needed. **No built-in `hook_deny_rules`**: enforcement (lodeline-hook blocking) requires you to supply `hook_deny_rules`, in a `policy.yaml` or a `rule-packs.yaml`. |
 
-Rule evaluation is **daemon-centric**: all rules run inside the `lodeline` daemon. `lodeline-mcp` and `lodeline-hook` are thin clients of the daemon and do nothing without it. They reach it over Unix sockets on macOS and Linux. On Windows, `lodeline-hook` reaches it over named pipes.
+Rule evaluation is **daemon-centric**: all rules run inside the `lodeline` daemon. Local-mode `lodeline-mcp` and `lodeline-hook` are clients of the daemon: they ask it for posture and verdicts, so they need it running. They reach it over Unix sockets on macOS and Linux. On Windows, `lodeline-hook` reaches it over named pipes.
 
 ---
 
@@ -104,9 +104,9 @@ lodeline run
 
 A different `HOME` moves only the home whose AI agent config is assessed. The built-in `~` watch paths still cover every user's home on the host. To watch and assess one home, start the agent with `lodeline run --pin-user-home <dir>`. See [Run as root or as your user](install-macos-agent.md#run-as-root-full-coverage-or-as-your-user-own-posture).
 
-The daemon must be running for `lodeline-mcp` and `lodeline-hook` to function. Both are clients of the daemon and have no independent capability without it. On macOS and Linux they connect over Unix sockets. On Windows, `lodeline-hook` connects over named pipes.
+The daemon must be running for local-mode `lodeline-mcp` and `lodeline-hook` to get posture and verdicts. Without it a hook allows the call unless you installed it with `--on-failure closed`, and local-mode `lodeline-mcp` cannot read posture. On macOS and Linux they connect over Unix sockets. On Windows, `lodeline-hook` connects over named pipes.
 
-The daemon records a write to a watched file only when the bytes change. A write with the same bytes, and a mode or owner change that leaves the bytes alone, adds no event. `~/.claude.json` changes often where Claude Code runs, so it still produces events at that pace.
+The daemon normally records a write to a watched file only when the bytes change. A write with the same bytes, and a mode or owner change that leaves the bytes alone, adds no event. A removal, an incomplete reading, a recheck that disagrees with the first hash, or a file with no stored baseline still produces an event. `~/.claude.json` changes often where Claude Code runs, so it still produces events at that pace.
 
 ---
 
@@ -170,11 +170,12 @@ Queries the running daemon and prints the current AI Guard risk assessment for e
 
 ### MCP client integration
 
-`lodeline-mcp` in local mode (auto-detected when no server URL is configured) registers as **`lodeline-check`** and exposes three read-only tools to an AI client such as Claude Desktop or Claude Code:
+`lodeline-mcp` in local mode (auto-detected when no server URL is configured) registers as **`lodeline-check`** and exposes four tools to an AI client such as Claude Desktop or Claude Code:
 
 - `my_risk`: per-tool risk band and score, `config_found` when the agent knows it, and `reason_kinds`, the distinct reason kinds behind `reasons_count`
 - `my_guard_detail` — rubric breakdown and reasons
 - `my_findings` — full finding list
+- `assess`: previews a proposed shell command or MCP server definition against this host's loaded policy and returns a verdict. It does not run the command. Local mode needs Linux or macOS.
 
 Point your MCP client at `lodeline-mcp` with no server URL to use local mode. See [`crates/lodeline-mcp/README.md`](../crates/lodeline-mcp/README.md) for registration details.
 
@@ -286,7 +287,7 @@ A rule written as `other` with label `PowerShell` or `Monitor` no longer matches
 
 The four ways rules manifest at runtime:
 
-1. The daemon auto-assesses AI agent config files on change → posture events in the event log.
+1. The daemon assesses AI agent config files at start, every 24 hours, and when a file in a watched target changes. The default policy does not watch every config file the parsers read, so a change to an unwatched one waits for the next scheduled assessment. Each assessment can add posture events to the event log.
 2. `lodeline show risk` queries the daemon and prints the current score.
 3. `lodeline-mcp` local mode exposes `my_risk` / `my_guard_detail` to an AI client.
 4. `lodeline-hook --enforce` (PreToolUse) asks the daemon to allow or deny a command against `hook_deny_rules`.
@@ -313,4 +314,4 @@ The personal profile is **Unix-first**. `lodeline-mcp` local mode is Unix-only a
 
 On Windows, Smart App Control or a WDAC policy can block an unsigned `lodeline-hook.exe` while `lodeline.exe` from the same release still runs. The AI agent then runs its tools without the hook. Claude Code logs hook status 126, Codex shows nothing, no event reaches the agent, and an `--enforce` deny rule has no effect. Run `lodeline doctor` as the user who runs the AI agent. It starts each hook exe that `lodeline-hook install` registered and warns about each one that cannot start. A blocked hook reads `cannot start <path>: blocked by Windows Application Control (Smart App Control or WDAC); hooks will not run`, and `lodeline doctor` exits `1`. Doctor starts only an absolute path to `lodeline-hook` or `lodeline-hook.exe`, and warns about any other registered command without running it. Doctor does not run this check as root.
 
-For the fleet profile (central server, signed rule-pack push, `lodeline-sender`, `lodeline-server`, `lodeline-sign`), install with `LODELINE_PROFILE=fleet`.
+For the fleet profile (central server, signed rule packs pulled from the server, `lodeline-sender`, `lodeline-server`, `lodeline-sign`), install with `LODELINE_PROFILE=fleet`.

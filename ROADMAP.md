@@ -56,7 +56,7 @@ Not planned for v0.15, and without dates or promises.
 
 - **Per-group policy.** Different signed policy for different groups of hosts.
 - **Windows coverage.** Closing the gaps the changelog lists for Windows.
-- **Release trust.** Build signing and the rest of Phase 3c, listed
+- **Release trust.** The rest of Phase 3c (reproducibility audit), listed
   under Planned below.
 
 ## Shipped
@@ -75,7 +75,7 @@ Not planned for v0.15, and without dates or promises.
   the underlying `file_change` events; `lodeline show risk` operator CLI.
 - **Phase 3b.3 — shipped 053bbe3.** Dynamic hook-script watch:
   external (non-convention-dir) hook scripts referenced by claude_code /
-  codex / continue_dev configs are now read + scanned for destructive
+  codex configs are now read + scanned for destructive
   patterns (256 KB cap, binary detection, follow symlinks via dunce).
   Synthetic in-memory WatchTargets make fsnotify fire on script changes
   between policy reloads; reconcile_ext_scripts diffs the registry on
@@ -87,9 +87,10 @@ Not planned for v0.15, and without dates or promises.
   Adds `source_chain: Vec<PathBuf>` to `DestructiveInHookScript` events for
   forensic visibility into the source-follow path that led to each match.
 - **Phase 3b.4 — shipped.** Server-side fleet aggregation on
-  `lodeline-server`: bearer-gated read API (9 endpoints — `/v1/healthz`,
+  `lodeline-server`: read API (11 endpoints: `/v1/healthz`,
   `/v1/meta`, `/v1/policy/meta`, `/v1/fleet/hosts` + detail, `/v1/fleet/risk`,
-  `/v1/fleet/compliance`, `/v1/events` + lookup). In-memory per-host
+  `/v1/fleet/compliance`, `/v1/events` + lookup, `/v1/artifacts` + by name).
+  Of these, all but `/v1/healthz` need the read bearer token. In-memory per-host
   index rebuilt from JSONL on boot, updated inline on each `POST /v1/events`.
 - **Phase 3b.5 — shipped d00b958.** `lodeline doctor` gains an AI Guard
   diagnostic section showing active parsers, per-repo discoveries (3b.6.x),
@@ -100,9 +101,9 @@ Not planned for v0.15, and without dates or promises.
   surcharge (+25%) stay hardcoded. Wire-additive — no new variants.
 - **Phase 3b.6 — shipped.** Application-form coverage: Claude Desktop
   (Anthropic.app) + Continue.dev (VSCode/JetBrains 확장) parsers.
-  Reuses Phase 3b.1 rubric — MCP server entries, slashCommands /
-  customCommands inline destructive patterns, external script
-  references. Emits `ai_guard_risk_assessed` with new
+  Reuses Phase 3b.1 rubric: MCP server entries for both, and
+  destructive patterns in Continue's `customCommands[].prompt`. Continue's
+  `slashCommands` and script references are not assessed. Emits `ai_guard_risk_assessed` with new
   `scope.kind = "application"`.
 - **Phase 3b.6.1 — shipped.** Continue.dev per-repo config auto-discovery.
   Operator lists workspace roots in the signed policy envelope
@@ -134,7 +135,8 @@ Not planned for v0.15, and without dates or promises.
   remain verifiable: the record format is frozen, the head is still exposed at
   `/v1/meta.audit_head`, and `lodeline-sign verify-audit` checks them.
 - **Phase 3b.8 — shipped 3d8a227.** Hardcoded Gemini CLI + Cursor guard-surface
-  parsers: per-repo scope, destructive scanning, full Gemini surface coverage.
+  parsers: per-repo scope, destructive scanning, and the Gemini `settings.json` keys
+  for sandbox, tool allowlist, `auto_edit` approval mode, MCP servers and three command keys.
   Retired the declarative default packs shipped in 3b.7; new shared `mcp_scan`
   helper lowercases URL schemes before comparison.
 - **Phase 3c (slice 1) — shipped 30ac7d4.** Build self-verification: vendor-signed
@@ -142,12 +144,13 @@ Not planned for v0.15, and without dates or promises.
   compiled-in `LODELINE_BUILD_PUBKEYS` trust anchor), `lodeline-sign manifest` signer, and
   `lodeline doctor --verify-self` (hashes the running binary with blake3, checks it
   against the manifest). Mirrors the policy signing pattern; mechanism ships with the anchor
-  empty until the build-signing key ceremony.
+  empty until the build-signing key ceremony; the anchor now holds a build key.
 
 ## Planned
 
 - **Lodeline Proxy, P1 under way; production proxy not released.** Optional, independently deployed MCP observation/control service in this workspace, managed through lodeline-server and the existing lodeline-manager UI. See the [specification and implementation plan](docs/specs/lodeline-proxy/README.md). The P0 contracts closed on 2026-10-11; enforcement and human approvals follow separate gates.
 
-- **Phase 3c (remaining) — planned.** CI manifest generation + build-signing key
-  ceremony (populate `LODELINE_BUILD_PUBKEYS`), bit-identical reproducibility audit;
-  additional posture signals.
+- **Phase 3c (remaining), planned.** Bit-identical reproducibility audit;
+  additional posture signals. The release workflow already signs a build manifest
+  and verifies it when the signing secret is set, and `LODELINE_BUILD_PUBKEYS`
+  holds a build key.
