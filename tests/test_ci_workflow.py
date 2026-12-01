@@ -28,7 +28,7 @@ def trigger_paths(text, event):
 
 class CiPathsTests(unittest.TestCase):
     def test_push_and_pull_request_paths_match(self):
-        text = CI.read_text()
+        text = CI.read_text(encoding="utf-8")
         push = trigger_paths(text, "push")
         pull_request = trigger_paths(text, "pull_request")
         self.assertTrue(push, "no push paths parsed")
