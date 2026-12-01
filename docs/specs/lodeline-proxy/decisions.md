@@ -257,4 +257,4 @@ Linux는 writeback 오류를 한 번만 보고하고 page를 clean으로 표시�
 
 Q9(뒤 항목의 순서)는 정하지 않았다. 순서를 기록하지 않는다.
 
-릴리스 자산(2026-11-30, 소유자 결정 Q8 A): 위 "proxy 패키징"의 `rm -f pkgs/lodeline-proxy*` 규칙은 이 결정으로 바뀐다. 릴리스는 Linux x86_64·aarch64(musl)의 rpm, deb, tar.gz를 싣고, `install.sh` 프로필과 macOS·Windows 자산은 없으며, 릴리스 노트는 실험적·observe 전용이라고 적는다. 서명 manifest는 두 musl 대상의 `lodeline-proxy`를 포함한다. 첫 태그는 Q2의 vendor client 측정이 끝난 뒤에 붙인다.
+릴리스 자산(2026-11-30, 소유자 결정 Q8 A): 위 "proxy 패키징"의 `rm -f pkgs/lodeline-proxy*` 규칙은 이 결정으로 바뀐다. 릴리스는 Linux x86_64·aarch64(musl)의 rpm, deb, tar.gz를 싣고, `install.sh` 프로필과 macOS·Windows 자산은 없으며, 릴리스 노트는 실험적·observe 전용이라고 적는다. 서명 manifest는 두 musl 대상의 `lodeline-proxy`를 포함한다. 첫 태그는 소유자가 정한다. Q2의 vendor client 측정은 2026-11-30에 끝났다.
