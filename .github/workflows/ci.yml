@@ -66,6 +66,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_rpm_uninstall_scriptlet.py -v
       - name: ci workflow regressions
         run: python3 -m unittest discover -s tests -p test_ci_workflow.py -v
+      - name: no-runner rerun regressions
+        run: python3 -m unittest discover -s tests -p test_ci_no_runner.py -v
       - name: diag dependency ban
         if: runner.os == 'Linux'
         run: sh scripts/ci/check-diag-deps.sh
