@@ -1,0 +1,1319 @@
+{
+ "jobs": [
+  {
+   "name": "build manager SPA",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:45:49Z",
+   "completed_at": "2026-12-01T07:46:10Z",
+   "runner_name": "GitHub Actions 1000014547",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:50Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:51Z"
+    },
+    {
+     "name": "Run actions/setup-node@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:52Z"
+    },
+    {
+     "name": "Run npm ci",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:54Z"
+    },
+    {
+     "name": "Run npm run build",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:00Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:06Z"
+    },
+    {
+     "name": "Post Run actions/setup-node@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:08Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:08Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:08Z"
+    }
+   ]
+  },
+  {
+   "name": "build aarch64-unknown-linux-musl",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:45:52Z",
+   "completed_at": "2026-12-01T07:50:16Z",
+   "runner_name": "GitHub Actions 1000014552",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:53Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:54Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:55Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:03Z"
+    },
+    {
+     "name": "Build",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:21Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:09Z"
+    },
+    {
+     "name": "Package proxy (Linux, experimental)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:10Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:50:11Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:11Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:13Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:13Z"
+    }
+   ]
+  },
+  {
+   "name": "linux packages (aarch64)",
+   "status": "completed",
+   "conclusion": "failure",
+   "started_at": "2026-12-01T07:45:51Z",
+   "completed_at": "2026-12-01T07:52:31Z",
+   "runner_name": "GitHub Actions 1000014545",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:52Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:53Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:54Z"
+    },
+    {
+     "name": "Install musl tools + packagers",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:02Z"
+    },
+    {
+     "name": "Build all packages (.deb + .rpm)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:47:58Z"
+    },
+    {
+     "name": "Collect packages into a flat dir",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:52:29Z"
+    },
+    {
+     "name": "Check the proxy packages",
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-12-01T07:52:29Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:52:30Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:52:30Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:52:30Z"
+    }
+   ]
+  },
+  {
+   "name": "build aarch64-apple-darwin",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:45:49Z",
+   "completed_at": "2026-12-01T07:50:32Z",
+   "runner_name": "GitHub Actions 1000014550",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:49Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:50Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:52Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:45:59Z"
+    },
+    {
+     "name": "Build",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:59Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:26Z"
+    },
+    {
+     "name": "Package proxy (Linux, experimental)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:50:27Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:50:27Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:27Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:29Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:29Z"
+    }
+   ]
+  },
+  {
+   "name": "build aarch64-pc-windows-msvc",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:45:49Z",
+   "completed_at": "2026-12-01T07:53:32Z",
+   "runner_name": "GitHub Actions 1000014551",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:51Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:52Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:00Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:46:19Z"
+    },
+    {
+     "name": "Build",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:19Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:53:20Z"
+    },
+    {
+     "name": "Package proxy (Linux, experimental)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:53:20Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:20Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:22Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:25Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:31Z"
+    }
+   ]
+  },
+  {
+   "name": "build x86_64-pc-windows-msvc",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:45:49Z",
+   "completed_at": "2026-12-01T07:53:35Z",
+   "runner_name": "GitHub Actions 1000014546",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:49Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:50Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:55Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:46:14Z"
+    },
+    {
+     "name": "Build",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:14Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:53:29Z"
+    },
+    {
+     "name": "Package proxy (Linux, experimental)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:53:29Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:29Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:31Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:32Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:33Z"
+    }
+   ]
+  },
+  {
+   "name": "linux packages (x86_64)",
+   "status": "completed",
+   "conclusion": "failure",
+   "started_at": "2026-12-01T07:45:49Z",
+   "completed_at": "2026-12-01T07:55:03Z",
+   "runner_name": "GitHub Actions 1000014548",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:50Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:51Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:53Z"
+    },
+    {
+     "name": "Install musl tools + packagers",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:08Z"
+    },
+    {
+     "name": "Build all packages (.deb + .rpm)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:45Z"
+    },
+    {
+     "name": "Collect packages into a flat dir",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:55:00Z"
+    },
+    {
+     "name": "Check the proxy packages",
+     "status": "completed",
+     "conclusion": "failure",
+     "started_at": "2026-12-01T07:55:00Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:55:01Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:55:01Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:55:01Z"
+    }
+   ]
+  },
+  {
+   "name": "build x86_64-unknown-linux-musl",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:45:49Z",
+   "completed_at": "2026-12-01T07:50:48Z",
+   "runner_name": "GitHub Actions 1000014549",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:49Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:50Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:45:51Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:03Z"
+    },
+    {
+     "name": "Build",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:19Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:42Z"
+    },
+    {
+     "name": "Package proxy (Linux, experimental)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:45Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:50:45Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:45Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:47Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:47Z"
+    }
+   ]
+  },
+  {
+   "name": "build manager x86_64-unknown-linux-musl",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:46:28Z",
+   "completed_at": "2026-12-01T07:48:14Z",
+   "runner_name": "GitHub Actions 1000014555",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:28Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:29Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:30Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:40Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:52Z"
+    },
+    {
+     "name": "Build manager",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:53Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:10Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:48:10Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:10Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:12Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:12Z"
+    }
+   ]
+  },
+  {
+   "name": "build manager aarch64-pc-windows-msvc",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:46:12Z",
+   "completed_at": "2026-12-01T07:49:15Z",
+   "runner_name": "GitHub Actions 1000014553",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:13Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:14Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:22Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:46:40Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:40Z"
+    },
+    {
+     "name": "Build manager",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:41Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:49:06Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:49:06Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:49:08Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:49:09Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:49:13Z"
+    }
+   ]
+  },
+  {
+   "name": "build manager aarch64-unknown-linux-musl",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:46:17Z",
+   "completed_at": "2026-12-01T07:48:27Z",
+   "runner_name": "GitHub Actions 1000014554",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:18Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:19Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:20Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:29Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:49Z"
+    },
+    {
+     "name": "Build manager",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:46:50Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:24Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:48:24Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:24Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:25Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:26Z"
+    }
+   ]
+  },
+  {
+   "name": "build manager aarch64-apple-darwin",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:48:04Z",
+   "completed_at": "2026-12-01T07:50:25Z",
+   "runner_name": "GitHub Actions 1000014557",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:05Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:07Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:11Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:48:22Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:22Z"
+    },
+    {
+     "name": "Build manager",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:23Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:18Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:50:19Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:19Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:21Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:50:21Z"
+    }
+   ]
+  },
+  {
+   "name": "build manager x86_64-pc-windows-msvc",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:48:03Z",
+   "completed_at": "2026-12-01T07:52:02Z",
+   "runner_name": "GitHub Actions 1000014556",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:04Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:05Z"
+    },
+    {
+     "name": "Run dtolnay/rust-toolchain@stable",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:11Z"
+    },
+    {
+     "name": "Install musl tools",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:48:32Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:32Z"
+    },
+    {
+     "name": "Build manager",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:48:34Z"
+    },
+    {
+     "name": "Package (unix)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "started_at": "2026-12-01T07:51:55Z"
+    },
+    {
+     "name": "Package (Windows)",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:51:55Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:51:56Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:51:58Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:52:01Z"
+    }
+   ]
+  },
+  {
+   "name": "sign complete build manifest",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:53:37Z",
+   "completed_at": "2026-12-01T07:53:48Z",
+   "runner_name": "GitHub Actions 1000014558",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:38Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:39Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:40Z"
+    },
+    {
+     "name": "Sign build manifest",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:43Z"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:45Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:46Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:46Z"
+    }
+   ]
+  },
+  {
+   "name": "verify signed release aarch64-apple-darwin",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:53:54Z",
+   "completed_at": "2026-12-01T07:54:11Z",
+   "runner_name": "GitHub Actions 1000014562",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:55Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:57Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:00Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:04Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:06Z"
+    },
+    {
+     "name": "Verify native binary and reject tampered signature",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:07Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:08Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:08Z"
+    }
+   ]
+  },
+  {
+   "name": "verify signed release x86_64-unknown-linux-musl",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:53:51Z",
+   "completed_at": "2026-12-01T07:53:58Z",
+   "runner_name": "GitHub Actions 1000014559",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:51Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:52Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:54Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:54Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:55Z"
+    },
+    {
+     "name": "Verify native binary and reject tampered signature",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:55Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:56Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:56Z"
+    }
+   ]
+  },
+  {
+   "name": "verify signed release aarch64-pc-windows-msvc",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:53:51Z",
+   "completed_at": "2026-12-01T07:54:14Z",
+   "runner_name": "GitHub Actions 1000014560",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:52Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:53Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:02Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:03Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:05Z"
+    },
+    {
+     "name": "Verify native binary and reject tampered signature",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:06Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:08Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:12Z"
+    }
+   ]
+  },
+  {
+   "name": "verify signed release x86_64-pc-windows-msvc",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:53:50Z",
+   "completed_at": "2026-12-01T07:54:03Z",
+   "runner_name": "GitHub Actions 1000014563",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:51Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:52Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:57Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:58Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:59Z"
+    },
+    {
+     "name": "Verify native binary and reject tampered signature",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:59Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:01Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:02Z"
+    }
+   ]
+  },
+  {
+   "name": "verify signed release aarch64-unknown-linux-musl",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-12-01T07:53:53Z",
+   "completed_at": "2026-12-01T07:54:05Z",
+   "runner_name": "GitHub Actions 1000014561",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:54Z"
+    },
+    {
+     "name": "Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:55Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:56Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:53:59Z"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:01Z"
+    },
+    {
+     "name": "Verify native binary and reject tampered signature",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:02Z"
+    },
+    {
+     "name": "Post Run actions/checkout@v5",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:02Z"
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "started_at": "2026-12-01T07:54:03Z"
+    }
+   ]
+  },
+  {
+   "name": "publish release",
+   "status": "completed",
+   "conclusion": "skipped",
+   "started_at": "2026-12-01T07:55:04Z",
+   "completed_at": "2026-12-01T07:55:03Z",
+   "runner_name": null,
+   "steps": []
+  }
+ ]
+}
