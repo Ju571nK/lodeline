@@ -7,18 +7,28 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-01
+
+**Upgrade.** Scores do not change for the same files: no scoring rule or rule pack parser rule changed
+since 0.23.0, and the two agent changes only log a warning (#817). `lodeline-sign` now refuses four kinds
+of input when it signs (#817), so a policy that signed before can be refused by the new signer, while
+agents still load what they loaded. Upgrade `lodeline-proxy` before you set `allow_private_destination`
+to `true` on a route (#810, #811). The `lodeline-proxy` packages are new, experimental and observe only
+(#818).
+
 ### Added
 
-- Proxy config PUT accepts and audits `allow_private_destination` per route. Upgrade the proxy to a version that supports the field before setting it to `true`.
+- `lodeline-proxy` ships as experimental release assets for Linux x86_64 and aarch64: a tarball, a `.deb` and an `.rpm`. The proxy observes and never blocks, the packages install the service disabled with no live config, `install.sh` does not install it, and there is no macOS or Windows build (`docs/install-proxy.md`). (#818)
+- Proxy config PUT accepts and audits `allow_private_destination` per route. Upgrade the proxy to a version that supports the field before setting it to `true`. (#810)
 
 ### Changed
 
-- The proxy now applies `allow_private_destination` per route when checking upstream destinations.
+- The proxy now applies `allow_private_destination` per route when checking upstream destinations. (#811)
 
 ### Fixed
 
-- `lodeline-sign` now refuses a policy or bundle with a brace group that spans folders in a target path, a malformed path token, a rule pack `pack_version` outside the supported range, or two rule packs with one id.
-- The agent now logs a warning when it skips a path whose template does not expand, and when a rule pack repeats an earlier pack id in the same document.
+- `lodeline-sign` now refuses a policy or bundle with a brace group that spans folders in a target path, a malformed path token, a rule pack `pack_version` outside the supported range, or two rule packs with one id. (#817)
+- The agent now logs a warning when it skips a path whose template does not expand, and when a rule pack repeats an earlier pack id in the same document. (#817)
 
 ## [0.23.0] - 2026-11-27
 
