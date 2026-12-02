@@ -23,6 +23,7 @@
     },
     "cancel_observed": false,
     "completed_at": "<seed-184s Z>",
+    "decision": null,
     "delivery_state": null,
     "duration_ms": 230,
     "epoch_superseded": false,

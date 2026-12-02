@@ -51,6 +51,34 @@ describe('invocation detail', () => {
     expect(screen.getAllByRole('row')).toHaveLength(33);
   });
 
+  it('names the rule of a would-deny decision and says the call was forwarded', () => {
+    render(
+      <InvocationDetailView
+        invocation={detail({ decision: { kind: 'would_deny', rule_id: 'no-file-writes' } })}
+      />,
+    );
+    const line = screen.getByText(/^Would deny by rule/);
+    expect(line).toHaveTextContent(
+      'Would deny by rule no-file-writes (recorded only, the call was forwarded)',
+    );
+    expect(line.textContent).not.toMatch(/blocked/i);
+  });
+
+  it('has no decision line when no rule matched', () => {
+    render(<InvocationDetailView invocation={detail({ decision: null })} />);
+    expect(screen.queryByText(/would deny/i)).not.toBeInTheDocument();
+  });
+
+  it('does not call a decision kind from a newer server a would deny', () => {
+    render(
+      <InvocationDetailView
+        invocation={detail({ decision: { kind: 'unknown', rule_id: 'r-9' } })}
+      />,
+    );
+    expect(screen.queryByText(/would deny/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/rule r-9/)).toBeInTheDocument();
+  });
+
   it('shows a complete event list without a notice', () => {
     render(<InvocationDetailView invocation={detail()} />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

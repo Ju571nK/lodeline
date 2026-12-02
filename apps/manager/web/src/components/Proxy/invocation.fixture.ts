@@ -23,6 +23,7 @@ export function invocation(patch: Partial<InvocationSummary> = {}): InvocationSu
     actor: null,
     tool: null,
     cancel_observed: false,
+    decision: null,
     started_at: ago(95),
     completed_at: ago(94),
     first_received_at: ago(90),

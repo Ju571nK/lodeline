@@ -2,6 +2,7 @@ import type {
   Central,
   ConfigState,
   ConnectionState,
+  Decision,
   DriftChange,
   GapState,
   InventorySnapshot,
@@ -243,6 +244,45 @@ export function invocationStatus(
     default:
       return { label: lifecycleLabel.unknown, tone: 'neutral', flagged: false, outcome: WITHHELD };
   }
+}
+
+export interface DecisionView {
+  /** The badge text. */
+  label: string;
+  tone: Tone;
+  ruleId: string;
+  /** What the record means for the call, for a tooltip. */
+  note: string;
+  /** One sentence for the detail page. */
+  line: string;
+}
+
+/**
+ * The one place that words a decision. A would-deny decision is a recording: the call was
+ * forwarded, so it is never shown as blocked or denied, and never in an error tone. A kind from a
+ * newer server is shown as unknown, not as would deny.
+ */
+export function decisionView(decision: Decision | null): DecisionView | null {
+  if (!decision) return null;
+  const ruleId = decision.rule_id;
+  if (decision.kind === 'would_deny') {
+    const note = 'recorded only, the call was forwarded';
+    return {
+      label: 'would deny',
+      tone: 'warn',
+      ruleId,
+      note,
+      line: `Would deny by rule ${ruleId} (${note})`,
+    };
+  }
+  const note = 'this console does not know its kind';
+  return {
+    label: 'Decision from a newer server',
+    tone: 'neutral',
+    ruleId,
+    note,
+    line: `Decision from a newer server, rule ${ruleId} (${note})`,
+  };
 }
 
 /** The proxy's uncorroborated claim about the completion, or `null` when it made none. */

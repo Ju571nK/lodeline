@@ -1,9 +1,12 @@
 import { Link } from '@tanstack/react-router';
 import type { InvocationSummary } from '@/api/proxies';
-import { flagName, invocationStatus, reportedClaim } from '@/lib/proxy';
+import { decisionView, flagName, invocationStatus, reportedClaim } from '@/lib/proxy';
 import { TonePill, When } from './ProxyParts';
 
-/** Invocation rows, newest first. A flagged row never shows an outcome, only the proxy's claim. */
+/**
+ * Invocation rows, newest first. A flagged row never shows an outcome, only the proxy's claim. A
+ * would-deny badge records a decision; the call was forwarded.
+ */
 export function InvocationTable({ rows }: { rows: InvocationSummary[] }) {
   return (
     <table className="w-full text-left text-xs">
@@ -20,6 +23,7 @@ export function InvocationTable({ rows }: { rows: InvocationSummary[] }) {
         {rows.map((inv) => {
           const status = invocationStatus(inv);
           const claim = status.flagged ? reportedClaim(inv) : null;
+          const decision = decisionView(inv.decision);
           return (
             <tr key={inv.invocation_id} className="border-t border-border-subtle align-top">
               <td className="whitespace-nowrap px-3 py-2">
@@ -53,6 +57,12 @@ export function InvocationTable({ rows }: { rows: InvocationSummary[] }) {
                   <span className="text-text-muted"> delivery {status.completion.delivery}</span>
                 )}
                 {claim && <div className="mt-1 text-text-muted">{claim}</div>}
+                {decision && (
+                  <div className="mt-1" title={decision.note}>
+                    <TonePill tone={decision.tone}>{decision.label}</TonePill>{' '}
+                    <span className="text-text-muted">rule {decision.ruleId}</span>
+                  </div>
+                )}
               </td>
               <td className="whitespace-nowrap px-3 py-2">
                 {inv.duration_ms === null ? '' : `${inv.duration_ms} ms`}

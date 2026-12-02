@@ -44,6 +44,36 @@ test.describe('proxy invocation pages', () => {
     await expect(rows.first()).toContainText(id(402));
   });
 
+  test('a would-deny decision is a badge, the filters find it, and the call reads as forwarded', async ({
+    page,
+  }, testInfo) => {
+    await page.goto('/proxy-invocations');
+    const rows = page.locator('main tbody tr');
+    await expect(rows).toHaveCount(10, { timeout: 5_000 });
+    await expect(rows.filter({ hasText: 'would deny' })).toHaveCount(1);
+    await page.getByLabel('Decision').selectOption('with');
+    await expect(page).toHaveURL(/decision=with/);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(id(403));
+    await expect(rows.first()).toContainText('rule no-file-writes');
+    await page.getByLabel('Decision').selectOption('without');
+    await expect(rows).toHaveCount(9);
+    await page.getByLabel('Decision').selectOption('');
+    await page.getByLabel('Rule id').fill('no-file-writes');
+    await page.getByLabel('Rule id').press('Enter');
+    await expect(page).toHaveURL(/rule=no-file-writes/);
+    await expect(rows).toHaveCount(1);
+    await page.getByLabel('Rule id').fill('other-rule');
+    await page.getByLabel('Rule id').press('Enter');
+    await expect(page.getByText('No invocations match.')).toBeVisible();
+    await page.goto(`/proxy-invocations/${id(403)}`);
+    await expect(
+      page.getByText('Would deny by rule no-file-writes (recorded only, the call was forwarded)'),
+    ).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText(/blocked/i)).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('invocation-detail-would-deny.png') });
+  });
+
   test('a flagged invocation withholds its outcome', async ({ page }, testInfo) => {
     await page.goto(`/proxy-invocations/${id(402)}`);
     await expect(page.getByRole('heading', { name: 'Invocation' })).toBeVisible({ timeout: 5_000 });
