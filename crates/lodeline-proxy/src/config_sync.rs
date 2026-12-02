@@ -172,6 +172,7 @@ fn route_specs(cfg: &ProxyConfig) -> Result<Vec<RouteSpec>, BuildError> {
             principals,
             allowed_origins: cfg.allowed_origins.clone(),
             allow_private_destination: r.allow_private_destination,
+            policy: r.policy.clone(),
             limits: remote_limits(r),
             scope: Some(crate::route::RouteScope {
                 upstream_id: r.upstream_id.as_str().to_string(),
@@ -985,6 +986,84 @@ mod tests {
         let applied = table.current().unwrap();
         assert!(!applied.route("r1").unwrap().allow_private);
         assert!(applied.route("r2").unwrap().allow_private);
+    }
+
+    fn with_policy(mut config: Value, rules: Value) -> Value {
+        config["routes"][0]["policy"] = json!({ "rules": rules });
+        config
+    }
+
+    fn rule(id: &str, m: Value) -> Value {
+        json!({"rule_id": id, "effect": "deny", "enforcement": "would_deny", "match": m})
+    }
+
+    /// Rules compile when a config is applied: the table's route answers with the
+    /// first matching rule, and a config without `policy` has none.
+    #[test]
+    fn applies_would_deny_rules_per_route() {
+        let f = fx();
+        let table = TableHandle::new();
+        let mut s = sync(&f, &table);
+        let config = with_policy(
+            std_cfg(1),
+            json!([
+                rule("no-delete", json!({"tools": ["delete"]})),
+                rule(
+                    "claude-reads-only",
+                    json!({"tools_except": ["read"], "principals": ["claude"]})
+                ),
+            ]),
+        );
+        assert_eq!(
+            s.on_fetch(Instant::now(), body(&config)),
+            SyncOutcome::Applied { revision: 1 }
+        );
+        let t = table.current().unwrap();
+        let policy = t.route("r1").unwrap().policy().expect("policy applied");
+        let id = |tool, who| policy.would_deny(tool, who).map(|i| i.as_str().to_string());
+        assert_eq!(id("delete", "claude"), Some("no-delete".into()));
+        assert_eq!(id("write", "claude"), Some("claude-reads-only".into()));
+        assert_eq!(id("read", "claude"), None);
+
+        assert_eq!(
+            s.on_fetch(Instant::now(), body(&std_cfg(2))),
+            SyncOutcome::Applied { revision: 2 }
+        );
+        assert!(table
+            .current()
+            .unwrap()
+            .route("r1")
+            .unwrap()
+            .policy()
+            .is_none());
+    }
+
+    /// One invalid rule rejects the whole config; the last good table, rules
+    /// included, stays in place.
+    #[test]
+    fn an_invalid_rule_keeps_the_previous_rules() {
+        let f = fx();
+        let table = TableHandle::new();
+        let mut s = sync(&f, &table);
+        let good = with_policy(std_cfg(1), json!([rule("keep", json!({"tools": ["x"]}))]));
+        s.on_fetch(Instant::now(), body(&good));
+        let bad = with_policy(
+            std_cfg(2),
+            json!([
+                rule("ok", json!({"tools": ["x"]})),
+                rule("ok", json!({"tools": ["y"]}))
+            ]),
+        );
+        assert_eq!(
+            s.on_fetch(Instant::now(), body(&bad)),
+            SyncOutcome::Kept(LastUpdateError::ValidationFailed)
+        );
+        let t = table.current().unwrap();
+        let policy = t.route("r1").unwrap().policy().unwrap();
+        assert_eq!(
+            policy.would_deny("x", "claude").map(|i| i.as_str()),
+            Some("keep")
+        );
     }
 
     /// A failed fetch/parse/build keeps the last good table until its deadline and

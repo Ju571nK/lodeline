@@ -67,6 +67,7 @@ fn scoped(dir: &std::path::Path, up: &Up) -> RouteTable {
             )],
             allowed_origins: vec![],
             allow_private_destination: false,
+            policy: None,
             limits: Default::default(),
             scope: Some(RouteScope {
                 upstream_id: "up-1".into(),

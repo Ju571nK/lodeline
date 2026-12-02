@@ -79,6 +79,7 @@ async fn a_dropped_page_never_makes_a_listing_complete() {
             task_augmented: false,
             request_bytes: 1,
             received_at: SystemTime::now(),
+            would_deny: None,
         };
         drop(sink.request_started(&started));
         sink.observe(Observation::Completed(Completed {
@@ -164,6 +165,7 @@ async fn a_session_end_waits_for_capacity_instead_of_disappearing() {
         task_augmented: false,
         request_bytes: 1,
         received_at: SystemTime::now(),
+        would_deny: None,
     };
     poll_ready_start(sink.request_started(&start));
     sink.observe(Observation::Completed(Completed {

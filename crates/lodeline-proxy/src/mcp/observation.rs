@@ -70,6 +70,9 @@ pub struct RequestStarted {
     pub task_augmented: bool,
     pub request_bytes: u64,
     pub received_at: SystemTime,
+    /// `tools/call` only: the first would-deny rule of the route that matched,
+    /// in config order. Never a tool name or an argument.
+    pub would_deny: Option<lodeline_proxy_api::Id>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

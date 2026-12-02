@@ -124,6 +124,7 @@ impl ObservationSink for Rec {
 struct Sx {
     addr: SocketAddr,
     registry: Arc<CancelRegistry>,
+    handle: TableHandle,
     /// The proxy session of `tok-a` on `/mcp/a` (T-12b2), when the upstream
     /// accepted the harness's initialize.
     sid: Option<String>,
@@ -156,6 +157,7 @@ async fn start_table(
     let addr = listener.local_addr().unwrap();
     let handle = TableHandle::new();
     handle.set(Some(t));
+    let swap = handle.clone();
     let mut proxy = Proxy::new(limits, handle, Arc::new(SystemResolver));
     if let Some(s) = sink {
         proxy = proxy.with_sink(s, lodeline_proxy::inventory::CursorHasher::new().unwrap());
@@ -177,6 +179,7 @@ async fn start_table(
     Sx {
         addr,
         registry,
+        handle: swap,
         sid: init.header("mcp-session-id").map(str::to_string),
         stop: Some(stop),
         join: Some(join),
@@ -1557,6 +1560,15 @@ fn audited_table(
     up: &Up,
     kind: Option<lodeline_proxy_api::config::ActorKind>,
 ) -> (tempfile::TempDir, lodeline_proxy::route::RouteTable) {
+    audited_table_with(up, kind, None, 3)
+}
+
+fn audited_table_with(
+    up: &Up,
+    kind: Option<lodeline_proxy_api::config::ActorKind>,
+    policy: Option<lodeline_proxy_api::policy::RoutePolicy>,
+    revision: i64,
+) -> (tempfile::TempDir, lodeline_proxy::route::RouteTable) {
     use lodeline_proxy::bootstrap::{normalize_origin, Credential};
     use lodeline_proxy::route::{PrincipalSpec, RouteScope, RouteSpec, RouteTable};
     use lodeline_proxy_api::Id;
@@ -1586,6 +1598,7 @@ fn audited_table(
         principals: vec![principal],
         allowed_origins: vec![],
         allow_private_destination: false,
+        policy,
         limits: Default::default(),
         scope: Some(RouteScope {
             upstream_id: "up-1".into(),
@@ -1594,7 +1607,7 @@ fn audited_table(
     };
     let t = RouteTable::build(&[spec], &creds, &limits())
         .unwrap()
-        .with_revision(lodeline_proxy_api::PositiveI64::new(3).unwrap());
+        .with_revision(lodeline_proxy_api::PositiveI64::new(revision).unwrap());
     (dir, t)
 }
 
@@ -1685,4 +1698,330 @@ async fn a_caller_claim_of_human_does_not_change_the_recorded_actor() {
 #[tokio::test]
 async fn a_caller_claim_of_human_leaves_an_undeclared_kind_unknown() {
     claim_of_human_is_ignored(None, "unknown").await;
+}
+
+// ------------------------------------------- would-deny rules (P2 slice 1)
+
+fn rule(id: &str, m: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"rule_id": id, "effect": "deny", "enforcement": "would_deny", "match": m})
+}
+
+fn route_policy(rules: serde_json::Value) -> lodeline_proxy_api::policy::RoutePolicy {
+    serde_json::from_value(serde_json::json!({ "rules": rules })).unwrap()
+}
+
+/// The would-deny rule id of every observed start, in order.
+fn decisions(rec: &Rec) -> Vec<Option<String>> {
+    rec.all()
+        .into_iter()
+        .filter_map(|e| match e {
+            Ev::Started(s) => Some(s.would_deny.map(|id| id.as_str().to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the upstream and the client saw of one call.
+#[derive(Debug, PartialEq)]
+struct Wire {
+    upstream_method: String,
+    upstream_target: String,
+    upstream_headers: Vec<(String, String)>,
+    upstream_body: Vec<u8>,
+    status: u16,
+    response_headers: Vec<(String, String)>,
+    response_body: Vec<u8>,
+}
+
+/// One `tools/call` through a proxy whose route has `policy`, with a recording
+/// sink. The upstream answers `reply`.
+async fn wire_of(
+    policy: Option<lodeline_proxy_api::policy::RoutePolicy>,
+    body: &str,
+    reply: &[u8],
+) -> (Wire, Vec<Option<String>>) {
+    let reply = reply.to_vec();
+    let up = Up::start(move |_| full(200, "application/json", &reply)).await;
+    let rec = Rec::new();
+    let (_secret, t) = audited_table_with(&up, None, policy, 3);
+    let px = start_table(t, limits(), Some(rec.clone())).await;
+    let r = px
+        .post_with(&[("MCP-Protocol-Version", "2025-11-25")], body)
+        .await;
+    rec.the_completion().await;
+    let seen = up.last();
+    let keep = |h: &[(String, String)]| {
+        let mut v: Vec<_> = h
+            .iter()
+            .filter(|(k, _)| {
+                !matches!(
+                    k.to_ascii_lowercase().as_str(),
+                    "host" | "date" | "mcp-session-id"
+                )
+            })
+            .cloned()
+            .collect();
+        v.sort();
+        v
+    };
+    let wire = Wire {
+        upstream_method: seen.method.clone(),
+        upstream_target: seen.target.clone(),
+        upstream_headers: keep(&seen.headers),
+        upstream_body: seen.body.clone(),
+        status: r.status,
+        response_headers: keep(&r.headers),
+        response_body: r.body(),
+    };
+    (wire, decisions(&rec))
+}
+
+const OK_REPLY: &[u8] = br#"{"jsonrpc":"2.0","id":"x-1","result":{"content":[{"type":"text","text":"h"}],"isError":false,"future_field":{"a":null}}}  "#;
+
+/// A rule that matches the call is recorded and nothing else changes: the
+/// upstream gets the same bytes and headers and the client the same answer as
+/// with no policy, or with a policy that does not match.
+#[tokio::test]
+async fn a_matching_would_deny_rule_changes_no_byte() {
+    let body = String::from_utf8(awkward_call()).unwrap();
+    let (base, base_dec) = wire_of(None, &body, OK_REPLY).await;
+    assert_eq!(base_dec, [None]);
+    assert_eq!(base.status, 200);
+    let hit = route_policy(serde_json::json!([rule(
+        "deny-echo",
+        serde_json::json!({"tools": ["echo"]})
+    )]));
+    let (matched, dec) = wire_of(Some(hit), &body, OK_REPLY).await;
+    assert_eq!(dec, [Some("deny-echo".to_string())]);
+    assert_eq!(matched, base);
+    let miss = route_policy(serde_json::json!([rule(
+        "deny-x",
+        serde_json::json!({"tools": ["x"]})
+    )]));
+    let (unmatched, dec) = wire_of(Some(miss), &body, OK_REPLY).await;
+    assert_eq!(dec, [None]);
+    assert_eq!(unmatched, base);
+}
+
+/// The same over random rule sets: whatever the rules, the bytes equal the run
+/// without policy, and the recorded rule is the first matching one.
+#[tokio::test]
+async fn random_would_deny_rule_sets_never_change_the_bytes() {
+    let body = call("1", "echo", r#"{"k":"v"}"#);
+    let (base, _) = wire_of(None, &body, OK_REPLY).await;
+    let mut x = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % n
+    };
+    let names = ["echo", "other", "Echo", "zzz"];
+    let mut matched = 0;
+    for round in 0..24 {
+        let mut rules = Vec::new();
+        let mut expect: Option<String> = None;
+        for i in 0..=next(4) {
+            let list: Vec<&str> = (0..=next(2)).map(|_| names[next(4) as usize]).collect();
+            let (key, hits) = if next(2) == 0 {
+                ("tools", list.contains(&"echo"))
+            } else {
+                ("tools_except", !list.contains(&"echo"))
+            };
+            let principals = next(3) == 0;
+            let id = format!("r{i}");
+            let mut m = serde_json::json!({ key: list });
+            if principals {
+                m["principals"] = serde_json::json!(["pa"]);
+            }
+            if hits && expect.is_none() {
+                expect = Some(id.clone());
+            }
+            rules.push(rule(&id, m));
+        }
+        let (w, dec) = wire_of(Some(route_policy(rules.into())), &body, OK_REPLY).await;
+        assert_eq!(dec, [expect.clone()], "round {round}");
+        assert_eq!(w, base, "round {round}");
+        matched += usize::from(expect.is_some());
+    }
+    assert!(
+        matched > 0 && matched < 24,
+        "the sets exercise both outcomes: {matched}"
+    );
+}
+
+/// Only `tools/call` is judged: a rule that matches every tool name never puts
+/// a decision on `ping`, `tools/list` or any other method.
+#[tokio::test]
+async fn only_tools_call_gets_a_decision() {
+    let up = ok_upstream().await;
+    let rec = Rec::new();
+    let policy = route_policy(serde_json::json!([rule(
+        "all",
+        serde_json::json!({"tools_except": ["zzz"]})
+    )]));
+    let (_secret, t) = audited_table_with(&up, None, Some(policy), 3);
+    let px = start_table(t, limits(), Some(rec.clone())).await;
+    for body in [
+        ping("1"),
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.to_string(),
+        r#"{"jsonrpc":"2.0","id":3,"method":"resources/list"}"#.to_string(),
+        call("4", "echo", "{}"),
+    ] {
+        px.post(&body).await;
+    }
+    let starts: Vec<(Method, Option<String>)> = rec
+        .all()
+        .into_iter()
+        .filter_map(|e| match e {
+            Ev::Started(s) => Some((s.method, s.would_deny.map(|i| i.as_str().to_string()))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(starts.len(), 4, "{starts:?}");
+    for (m, d) in &starts {
+        assert_eq!(d.is_some(), *m == Method::ToolsCall, "{m:?}");
+    }
+}
+
+/// The name a rule is judged on is the name the upstream receives. For every
+/// body the proxy accepts, an independent JSON decode of the bytes the upstream
+/// saw gives the judged name; bodies whose name is ambiguous are refused before
+/// the upstream and never get a decision.
+#[tokio::test]
+async fn the_judged_name_is_the_name_the_upstream_receives() {
+    let accepted: [(&str, String); 7] = [
+        ("unicode escape", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{}}}"#.into()),
+        ("slash escape", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a\/b","arguments":{}}}"#.into()),
+        ("surrogate pair", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"😀","arguments":{}}}"#.into()),
+        ("trailing space", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo ","arguments":{}}}"#.into()),
+        ("case variant", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ECHO","arguments":{}}}"#.into()),
+        ("name inside arguments first", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"arguments":{"name":"decoy"},"name":"real"}}"#.into()),
+        ("long name at the limit", call("1", &"n".repeat(256), "{}")),
+    ];
+    for (label, body) in &accepted {
+        let upstream_name = |b: &[u8]| {
+            let v: serde_json::Value = serde_json::from_slice(b).unwrap();
+            v["params"]["name"].as_str().unwrap().to_string()
+        };
+        let expected = upstream_name(body.as_bytes());
+        let both = route_policy(serde_json::json!([
+            rule("not-it", serde_json::json!({"tools_except": [expected]})),
+            rule("exact", serde_json::json!({"tools": [expected]})),
+        ]));
+        let (w, dec) = wire_of(Some(both), body, OK_REPLY).await;
+        assert_eq!(upstream_name(&w.upstream_body), expected, "{label}");
+        assert_eq!(dec, [Some("exact".to_string())], "{label}");
+        let near_names: Vec<String> = [
+            expected.to_ascii_lowercase(),
+            expected.to_ascii_uppercase(),
+            expected.trim().to_string(),
+            format!("{expected} "),
+            format!("{expected}x"),
+        ]
+        .into_iter()
+        .filter(|n| *n != expected)
+        .collect();
+        let near = route_policy(serde_json::json!([rule(
+            "near",
+            serde_json::json!({ "tools": near_names })
+        )]));
+        let (_, dec) = wire_of(Some(near), body, OK_REPLY).await;
+        assert_eq!(dec, [None], "{label}: near names are other names");
+    }
+
+    let refused: [(&str, String); 6] = [
+        ("duplicate name", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"safe","name":"echo","arguments":{}}}"#.into()),
+        ("key case variant", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"echo","arguments":{}}}"#.into()),
+        ("name too long", call("1", &"n".repeat(257), "{}")),
+        ("control character", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ec\u0000ho","arguments":{}}}"#.into()),
+        ("non-string name", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":["echo"],"arguments":{}}}"#.into()),
+        ("empty name", r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"","arguments":{}}}"#.into()),
+    ];
+    for (label, body) in &refused {
+        let up = ok_upstream().await;
+        let rec = Rec::new();
+        let policy = route_policy(serde_json::json!([rule(
+            "all",
+            serde_json::json!({"tools_except": ["zzz"]})
+        )]));
+        let (_secret, t) = audited_table_with(&up, None, Some(policy), 3);
+        let px = start_table(t, limits(), Some(rec.clone())).await;
+        let before = up.count();
+        let r = px
+            .post_with(&[("MCP-Protocol-Version", "2025-11-25")], body)
+            .await;
+        assert_eq!(up.count(), before, "{label}: refused before the upstream");
+        assert!(
+            r.status >= 400 || rpc(&r.body()).get("error").is_some(),
+            "{label}"
+        );
+        assert!(
+            decisions(&rec).iter().all(Option::is_none),
+            "{label}: a refused call has no decision"
+        );
+    }
+}
+
+/// A config swap while a call waits for its start commit leaves that call's
+/// revision and decision as they were; the next call sees the new table.
+#[tokio::test]
+async fn a_config_swap_mid_flight_keeps_the_calls_revision_and_decision() {
+    let up = ok_upstream().await;
+    let rec = Rec::delayed(Duration::from_millis(600));
+    let old = route_policy(serde_json::json!([rule(
+        "old",
+        serde_json::json!({"tools": ["echo"]})
+    )]));
+    let new = route_policy(serde_json::json!([rule(
+        "new",
+        serde_json::json!({"tools": ["echo"]})
+    )]));
+    let (_s1, t_old) = audited_table_with(&up, None, Some(old), 3);
+    let (_s2, t_new) = audited_table_with(&up, None, Some(new), 4);
+    let px = start_table(t_old, limits(), Some(rec.clone())).await;
+
+    let first = px.spawn_post(&call("1", "echo", "{}"));
+    for _ in 0..100 {
+        if !decisions(&rec).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(decisions(&rec), [Some("old".to_string())]);
+    px.handle.set(Some(t_new));
+    assert_eq!(first.await.unwrap().status, 200);
+    let second = px.post(&call("2", "echo", "{}")).await;
+    assert_eq!(second.status, 200);
+
+    let starts: Vec<RequestStarted> = rec
+        .all()
+        .into_iter()
+        .filter_map(|e| match e {
+            Ev::Started(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(starts.len(), 2);
+    let rev = |s: &RequestStarted| s.call.audit.as_ref().unwrap().route_revision.get();
+    assert_eq!(
+        (
+            rev(&starts[0]),
+            starts[0].would_deny.as_ref().map(|i| i.as_str())
+        ),
+        (3, Some("old"))
+    );
+    assert_eq!(
+        (
+            rev(&starts[1]),
+            starts[1].would_deny.as_ref().map(|i| i.as_str())
+        ),
+        (4, Some("new"))
+    );
+    let done = rec.completed();
+    let first_done = done.iter().find(|c| c.request_id.raw() == "1").unwrap();
+    assert_eq!(
+        first_done.call.audit.as_ref().unwrap().route_revision.get(),
+        3
+    );
 }

@@ -844,6 +844,7 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
                     task_augmented: info.task_augmented,
                     request_bytes: request_body.len() as u64,
                     received_at,
+                    would_deny: None,
                 };
                 if sh.sink.request_started(&started).await == StartVerdict::Refuse {
                     c.abandon();
