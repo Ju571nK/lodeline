@@ -7,13 +7,23 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-02
+
+**Upgrade.** Scores do not change for the same files: no scoring rule or rule pack parser rule changed
+since 0.24.0. Back up the proxy ledger database before you upgrade the server: the server migrates it from schema 3 to 4 on the first start of 0.24.1 (#835), and a server older than 0.24.1 refuses to open a schema 4 ledger, so going back needs that backup. Invocation list cursors issued before the upgrade stop working and the server answers
+them with `invalid_cursor` (#835). To use would-deny rules, upgrade the server first, then every proxy,
+and only then add rules: an older proxy rejects a config that has `policy` and stops forwarding when its
+config TTL runs out, and an older server refuses a start record that has `decision` (#833, #834, #835).
+A rule only records and never blocks or changes a call (#834). Usage errors no longer repeat the
+argument, and exit codes are unchanged (#829, #830).
+
 ### Added
 
-- A proxy route in the config PUT can list would-deny rules. A rule that matches a `tools/call` is recorded on that call's start event and shown by the server query (`decision`, with the `decision_rule` and `has_decision` filters) and the console (a would deny badge and filters). A rule records and does not block, delay or change the call. Upgrade the server first, then the proxies, then add rules. (#836, #837)
+- A proxy route in the config PUT can list would-deny rules. A rule that matches a `tools/call` is recorded on that call's start event and shown by the server query (`decision`, with the `decision_rule` and `has_decision` filters) and the console (a would deny badge and filters). A rule only records: it does not block or change the call. The proxy is experimental, the limit of 64 rules per route is a proposal that is not yet confirmed, and the time that rule matching adds to a call is not measured. Upgrade the server first, then the proxies, then add rules. (#833, #834, #835, #836, #837)
 
 ### Changed
 
-- A usage error of `lodeline`, `lodeline-sender`, `lodeline-server`, `lodeline-sign`, `lodeline-hook` and `lodeline-proxy-loadgen` no longer repeats the argument that caused it: the message names the command and points to its `--help`, like the one from `lodeline-proxy`. Exit codes, `--help` and `--version` are unchanged. `lodeline-mcp --print-config` no longer repeats an unknown client name, and `lodeline-sender enroll` no longer prints the path of an enrollment file it cannot read.
+- A usage error of `lodeline`, `lodeline-sender`, `lodeline-server`, `lodeline-sign`, `lodeline-hook` and `lodeline-proxy-loadgen` no longer repeats the argument that caused it: the message names the command and points to its `--help`, like the one from `lodeline-proxy`. Exit codes, `--help` and `--version` are unchanged. `lodeline-mcp --print-config` no longer repeats an unknown client name, and `lodeline-sender enroll` no longer prints the path of an enrollment file it cannot read. (#829, #830)
 
 ## [0.24.0] - 2026-12-01
 
