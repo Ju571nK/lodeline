@@ -422,6 +422,12 @@ pub struct ProxyDetail {
 }
 
 #[derive(Serialize)]
+pub struct DecisionDto {
+    pub kind: String,
+    pub rule_id: String,
+}
+
+#[derive(Serialize)]
 pub struct ActorDto {
     pub actor_id: String,
     pub actor_kind: String,
@@ -450,7 +456,7 @@ pub struct InvocationSummary {
     pub actor: Option<ActorDto>,
     pub tool: Option<serde_json::Value>,
     pub cancel_observed: bool,
-    pub decision: Option<String>,
+    pub decision: Option<DecisionDto>,
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
     pub first_received_at: String,
@@ -525,7 +531,10 @@ fn invocation_dto(p: &Projection) -> InvocationSummary {
         }),
         tool: p.tool.as_ref().map(tool_dto),
         cancel_observed: p.cancel_observed,
-        decision: p.decision.clone(),
+        decision: p.decision.as_ref().map(|d| DecisionDto {
+            kind: d.kind.clone(),
+            rule_id: d.rule_id.clone(),
+        }),
         started_at: p.started_at.clone(),
         completed_at: p.completed_at.clone(),
         first_received_at: rfc3339(p.first_received_at),

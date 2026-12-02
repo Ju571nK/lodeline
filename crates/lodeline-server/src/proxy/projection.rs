@@ -124,6 +124,13 @@ pub struct ActorInfo {
     pub credential_owner_id: Option<String>,
 }
 
+/// The start's recorded would-deny decision (slice 1: `kind` is `would_deny`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecisionInfo {
+    pub kind: String,
+    pub rule_id: String,
+}
+
 /// The stored/returned invocation record (L2 fields plus `created_seq`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
@@ -151,8 +158,8 @@ pub struct Projection {
     pub actor: Option<ActorInfo>,
     pub tool: Option<ToolInfo>,
     pub cancel_observed: bool,
-    /// Reserved (P1 has no decision event). Always `None`.
-    pub decision: Option<String>,
+    /// The would-deny decision of the start, else `None`.
+    pub decision: Option<DecisionInfo>,
     /// Proxy clock, unverified: verbatim text and parsed unix seconds.
     pub started_at: Option<String>,
     pub started_at_s: Option<i64>,
@@ -494,6 +501,8 @@ pub struct InvocationFilter {
     pub outcome: Option<String>,
     pub lifecycle: Option<Lifecycle>,
     pub tool_ref: Option<String>,
+    pub decision_rule: Option<String>,
+    pub has_decision: Option<bool>,
     pub from: Option<i64>,
     pub to: Option<i64>,
     pub time_basis: TimeBasis,
@@ -566,6 +575,8 @@ impl InvocationFilter {
             outcome: None,
             lifecycle: None,
             tool_ref: None,
+            decision_rule: None,
+            has_decision: None,
             from: None,
             to: None,
             time_basis: TimeBasis::default(),

@@ -1719,3 +1719,215 @@ async fn status_received_at_is_server_time_in_responses() {
     assert_eq!(after["status_as_of"], rfc(fx.now - 5));
     assert_eq!(after["spool"]["as_of"], rfc(fx.now - 5));
 }
+
+// ---- P2 slice 1: would-deny decision ----------------------------------------
+
+/// A `tools/call` start on px-a that carries `decision` (`None` omits it).
+fn start_decided(seq: i64, n: u32, inv: u32, rule: Option<&str>) -> ProxyEvent {
+    let mut payload = json!({
+        "invocation_id": uuid(inv),
+        "upstream_id": "up1",
+        "route_revision": 1,
+        "protocol_version": "2025-11-25",
+        "method": "tools/call",
+        "actor": {
+            "actor_id": "actor-1",
+            "actor_kind": "non_human",
+            "authentication_method": "bearer",
+            "evidence_source": "proxy_credential_mapping"
+        },
+        "tool": ident(inv),
+    });
+    if let Some(r) = rule {
+        payload["decision"] = json!({"kind": "would_deny", "rule_id": r});
+    }
+    envelope("px-a", seq, n, "invocation.started", payload)
+}
+
+/// The base fixture plus inv 21 (rule `r-one`), inv 22 (rule `r-two`) and
+/// inv 23 (no decision), all on px-a. inv 21 also has a completion.
+async fn decided_fx() -> Fx {
+    let fx = Fx::new(false, 0).await;
+    fx.ctx
+        .ledger
+        .insert_batch(
+            "px-a",
+            &[
+                start_decided(8, 21, 21, Some("r-one")),
+                start_decided(9, 22, 22, Some("r-two")),
+                start_decided(10, 23, 23, None),
+                done("px-a", 11, 24, 21, "success", "sent"),
+            ],
+            T0 + 6000,
+        )
+        .unwrap();
+    fx
+}
+
+#[tokio::test]
+async fn the_invocation_record_carries_the_decision_object_or_null() {
+    let fx = decided_fx().await;
+    let r = fx.get(&format!("/v1/proxy-invocations/{}", inv(21))).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let j = r.json();
+    assert_eq!(
+        j["decision"],
+        json!({"kind": "would_deny", "rule_id": "r-one"})
+    );
+    assert_eq!(j["lifecycle"], "completed");
+    assert_eq!(j["outcome"], "success");
+    let r = fx.get(&format!("/v1/proxy-invocations/{}", inv(23))).await;
+    assert_eq!(r.json()["decision"], Value::Null);
+    let r = fx
+        .get("/v1/proxy-invocations?proxy_id=px-a&limit=500")
+        .await;
+    let items = r.json()["items"].as_array().unwrap().clone();
+    let by_id = |n: u32| {
+        items
+            .iter()
+            .find(|i| i["invocation_id"] == uuid(n))
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        by_id(22)["decision"],
+        json!({"kind": "would_deny", "rule_id": "r-two"})
+    );
+    assert_eq!(by_id(23)["decision"], Value::Null);
+    assert_eq!(by_id(1)["decision"], Value::Null);
+}
+
+#[tokio::test]
+async fn decision_rule_and_has_decision_filter_the_list() {
+    let fx = decided_fx().await;
+    let list = |q: &'static str| {
+        let fx = &fx;
+        async move {
+            let r = fx.get(&format!("/v1/proxy-invocations?{q}")).await;
+            assert_eq!(r.status, 200, "{q}: {}", r.text());
+            inv_ids(&r)
+        }
+    };
+    assert_eq!(list("decision_rule=r-one").await, [inv(21)]);
+    assert_eq!(list("decision_rule=r-two").await, [inv(22)]);
+    assert!(list("decision_rule=r-none").await.is_empty());
+    assert_eq!(list("has_decision=true").await, [inv(22), inv(21)]);
+    let none = list("has_decision=false").await;
+    assert_eq!(none.len(), 6);
+    assert!(!none.contains(&inv(21)) && !none.contains(&inv(22)));
+    assert!(none.contains(&inv(23)) && none.contains(&inv(1)));
+    assert!(list("decision_rule=r-one&has_decision=false")
+        .await
+        .is_empty());
+    assert_eq!(
+        list("decision_rule=r-one&has_decision=true").await,
+        [inv(21)]
+    );
+    assert_eq!(
+        list("decision_rule=r-one&proxy_id=px-a&upstream_id=up1").await,
+        [inv(21)]
+    );
+    assert!(list("decision_rule=r-one&proxy_id=px-b").await.is_empty());
+    // a scoped reader sees decisions of its proxies only
+    let r = fx
+        .get_scoped("/v1/proxy-invocations?has_decision=true", &["px-b"])
+        .await;
+    assert_eq!(r.status, 200);
+    assert!(inv_ids(&r).is_empty());
+}
+
+#[tokio::test]
+async fn invalid_decision_filters_are_422_and_never_echoed() {
+    let fx = decided_fx().await;
+    let secret = "ZZ-echo-canary-ZZ";
+    for u in [
+        format!("/v1/proxy-invocations?decision_rule={secret}%20x"),
+        "/v1/proxy-invocations?decision_rule=".to_string(),
+        format!("/v1/proxy-invocations?decision_rule={}", "a".repeat(129)),
+        "/v1/proxy-invocations?decision_rule=-lead".to_string(),
+        "/v1/proxy-invocations?decision_rule=a&decision_rule=b".to_string(),
+        format!("/v1/proxy-invocations?has_decision={secret}"),
+        "/v1/proxy-invocations?has_decision=1".to_string(),
+        "/v1/proxy-invocations?has_decision=TRUE".to_string(),
+        "/v1/proxy-invocations?has_decision=".to_string(),
+        "/v1/proxy-invocations?has_decision=true&has_decision=false".to_string(),
+    ] {
+        let r = fx.get(&u).await;
+        assert_eq!(r.status, 422, "{u}");
+        assert_eq!(r.code(), "invalid_filter", "{u}");
+        assert!(!r.text().contains(secret), "value echoed for {u}");
+    }
+}
+
+#[tokio::test]
+async fn a_cursor_is_bound_to_the_decision_filters() {
+    let fx = decided_fx().await;
+    let mint = |q: &'static str| {
+        let fx = &fx;
+        async move {
+            fx.get(&format!("/v1/proxy-invocations?limit=1&{q}"))
+                .await
+                .json()["next_cursor"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let c_has = mint("has_decision=false").await;
+    let c_rule = mint("has_decision=true").await;
+    let bad = |r: Resp, what: &str| {
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (422, "invalid_cursor"),
+            "{what}: {}",
+            r.text()
+        );
+    };
+    assert_eq!(
+        fx.get(&format!(
+            "/v1/proxy-invocations?limit=1&has_decision=false&cursor={c_has}"
+        ))
+        .await
+        .status,
+        200
+    );
+    bad(
+        fx.get(&format!(
+            "/v1/proxy-invocations?limit=1&has_decision=true&cursor={c_has}"
+        ))
+        .await,
+        "has_decision flipped",
+    );
+    bad(
+        fx.get(&format!("/v1/proxy-invocations?limit=1&cursor={c_rule}"))
+            .await,
+        "has_decision removed",
+    );
+    bad(
+        fx.get(&format!(
+            "/v1/proxy-invocations?limit=1&has_decision=true&decision_rule=r-one&cursor={c_rule}"
+        ))
+        .await,
+        "decision_rule added",
+    );
+}
+
+#[tokio::test]
+async fn the_decision_never_carries_a_tool_name_or_argument() {
+    let fx = decided_fx().await;
+    let r = fx.get("/v1/proxy-invocations?has_decision=true").await;
+    let text = r.text();
+    for banned in [
+        "match",
+        "tools_except",
+        "arguments",
+        "enforcement",
+        "effect",
+    ] {
+        assert!(!text.contains(banned), "{banned} in {text}");
+    }
+    let d = &r.json()["items"][0]["decision"];
+    let mut keys: Vec<&str> = d.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["kind", "rule_id"]);
+}
