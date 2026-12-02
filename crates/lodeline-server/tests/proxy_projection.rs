@@ -810,15 +810,15 @@ fn table_exists(path: &Path, name: &str) -> bool {
 
 #[test]
 fn migration_v1_to_v2_rebuilds_projections() {
-    // v1 -> v2 rebuilds the projections; the same open then continues to v3.
-    assert_eq!(SCHEMA_VERSION, 3);
+    // v1 -> v2 rebuilds the projections; the same open then continues to v4.
+    assert_eq!(SCHEMA_VERSION, 4);
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("l.sqlite");
     build_v1(&path, &v1_events(), None);
     assert_eq!(user_version(&path), 1);
 
     let l = Ledger::open(&path, LedgerOptions::default()).unwrap();
-    assert_eq!(user_version(&path), 3);
+    assert_eq!(user_version(&path), 4);
     let p1 = inv_of(&l, "px", 1);
     assert_eq!(
         (p1.lifecycle, p1.outcome.as_deref()),
@@ -887,7 +887,7 @@ fn newer_schema_is_still_refused() {
     drop(Ledger::open(&p, LedgerOptions::default()).unwrap());
     rusqlite::Connection::open(&p)
         .unwrap()
-        .pragma_update(None, "user_version", 4)
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
         .unwrap();
     assert!(Ledger::open(&p, LedgerOptions::default()).is_err());
 }
@@ -1940,4 +1940,286 @@ fn l5_keyset_paging_with_inserts_between_pages() {
         (1..=6).rev().map(|i| uuid(i + 5000)).collect::<Vec<_>>()
     );
     assert!(p2.next_key.is_none());
+}
+
+// ---------------------------------------------------------------------------
+// P2 slice 1: would-deny decision, schema v4
+// ---------------------------------------------------------------------------
+
+/// A `tools/call` start that carries `decision` (`None` omits the field).
+fn start_decided(proxy: &str, seq: i64, event_n: u32, inv: u32, rule: Option<&str>) -> ProxyEvent {
+    let mut payload = json!({
+        "invocation_id": uuid(inv),
+        "upstream_id": "up1",
+        "route_revision": 1,
+        "protocol_version": "2025-11-25",
+        "method": "tools/call",
+        "actor": {
+            "actor_id": "actor-1",
+            "actor_kind": "non_human",
+            "authentication_method": "bearer",
+            "evidence_source": "proxy_credential_mapping"
+        },
+        "tool": ident(inv),
+    });
+    if let Some(r) = rule {
+        payload["decision"] = json!({"kind": "would_deny", "rule_id": r});
+    }
+    envelope(proxy, EP1, seq, event_n, "invocation.started", payload)
+}
+
+fn decision_of(p: &Projection) -> Option<(&str, &str)> {
+    p.decision
+        .as_ref()
+        .map(|d| (d.kind.as_str(), d.rule_id.as_str()))
+}
+
+fn list_ids(l: &Ledger, f: &InvocationFilter) -> Vec<String> {
+    l.list_invocations(f, None, 50)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|p| p.invocation_id)
+        .collect()
+}
+
+#[test]
+fn decision_is_copied_from_the_start_and_null_without_one() {
+    let with = pure(&[start_decided("px", 1, 1, 1, Some("block-delete"))]);
+    assert_eq!(decision_of(&with), Some(("would_deny", "block-delete")));
+    assert_eq!(with.lifecycle, Lifecycle::Started);
+    let without = pure(&[start_decided("px", 1, 1, 1, None)]);
+    assert_eq!(decision_of(&without), None);
+    let completion_first = pure(&[done("px", 2, 2, 1, "success", "sent", None)]);
+    assert_eq!(decision_of(&completion_first), None);
+}
+
+#[test]
+fn a_decision_never_changes_the_outcome_or_delivery() {
+    let plain = pure(&[
+        start_decided("px", 1, 1, 1, None),
+        done("px", 2, 2, 1, "success", "sent", None),
+    ]);
+    let decided = pure(&[
+        start_decided("px", 1, 1, 1, Some("r1")),
+        done("px", 2, 2, 1, "success", "sent", None),
+    ]);
+    assert_eq!(decided.lifecycle, Lifecycle::Completed);
+    assert_eq!(
+        (&decided.outcome, &decided.delivery_state, &decided.reason),
+        (&plain.outcome, &plain.delivery_state, &plain.reason)
+    );
+    assert_eq!(decided.flags, plain.flags);
+    assert_eq!(decision_of(&decided), Some(("would_deny", "r1")));
+}
+
+#[test]
+fn starts_that_differ_in_decision_are_different_content() {
+    let equal = pure(&[
+        start_decided("px", 1, 1, 1, Some("r1")),
+        start_decided("px", 2, 2, 1, Some("r1")),
+    ]);
+    assert_eq!(equal.flags, vec![Flag::DuplicateStart]);
+    assert_eq!(decision_of(&equal), Some(("would_deny", "r1")));
+    for (a, b) in [(Some("r1"), Some("r2")), (Some("r1"), None)] {
+        let p = pure(&[
+            start_decided("px", 1, 1, 1, a),
+            start_decided("px", 2, 2, 1, b),
+        ]);
+        assert_eq!(p.flags, vec![Flag::StartBindingConflict], "{a:?} {b:?}");
+        assert_eq!(p.lifecycle, Lifecycle::IntegrityConflict, "{a:?} {b:?}");
+    }
+}
+
+#[test]
+fn the_ledger_stores_the_decision_and_filters_by_rule_and_presence() {
+    let d = tempfile::tempdir().unwrap();
+    let l = open(d.path());
+    l.insert_batch(
+        "px",
+        &[
+            start_decided("px", 1, 1, 1, Some("r1")),
+            start_decided("px", 2, 2, 2, Some("r2")),
+            start_decided("px", 3, 3, 3, None),
+            done("px", 4, 4, 1, "success", "sent", None),
+        ],
+        100,
+    )
+    .unwrap();
+    assert_eq!(
+        decision_of(&inv_of(&l, "px", 1)),
+        Some(("would_deny", "r1"))
+    );
+    assert_eq!(inv_of(&l, "px", 1).lifecycle, Lifecycle::Completed);
+    assert_eq!(decision_of(&inv_of(&l, "px", 3)), None);
+
+    let mut f = InvocationFilter::new(ProxyScope::All);
+    f.decision_rule = Some("r1".into());
+    assert_eq!(list_ids(&l, &f), [uuid(1)]);
+    f.decision_rule = Some("r2".into());
+    assert_eq!(list_ids(&l, &f), [uuid(2)]);
+    f.decision_rule = Some("nope".into());
+    assert!(list_ids(&l, &f).is_empty());
+
+    let mut f = InvocationFilter::new(ProxyScope::All);
+    f.has_decision = Some(true);
+    assert_eq!(list_ids(&l, &f), [uuid(2), uuid(1)]);
+    f.has_decision = Some(false);
+    assert_eq!(list_ids(&l, &f), [uuid(3)]);
+    f.decision_rule = Some("r1".into());
+    assert!(
+        list_ids(&l, &f).is_empty(),
+        "a rule with has_decision=false matches nothing"
+    );
+    f.has_decision = Some(true);
+    assert_eq!(list_ids(&l, &f), [uuid(1)]);
+
+    drop(l);
+    let l = open(d.path());
+    assert_eq!(
+        decision_of(&inv_of(&l, "px", 2)),
+        Some(("would_deny", "r2"))
+    );
+}
+
+#[test]
+fn a_fresh_ledger_is_v4_with_nullable_decision_columns_and_a_partial_index() {
+    assert_eq!(SCHEMA_VERSION, 4);
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("l.sqlite");
+    drop(open(d.path()));
+    assert_eq!(user_version(&path), 4);
+    let c = rusqlite::Connection::open(&path).unwrap();
+    for col in ["decision_kind", "decision_rule"] {
+        let (ty, notnull): (String, i64) = c
+            .query_row(
+                "SELECT type, \"notnull\" FROM pragma_table_info('projections') WHERE name = ?1",
+                [col],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((ty.as_str(), notnull), ("TEXT", 0), "{col}");
+    }
+    let sql: String = c
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'projections_decision_rule'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(sql.contains("decision_rule IS NOT NULL"), "{sql}");
+}
+
+#[test]
+fn decision_filters_use_the_partial_index() {
+    let d = tempfile::tempdir().unwrap();
+    let l = open(d.path());
+    l.insert_batch("px", &[start_decided("px", 1, 1, 1, Some("r1"))], 100)
+        .unwrap();
+    let c = rusqlite::Connection::open(d.path().join("l.sqlite")).unwrap();
+    let plan = |sql: &str| -> String {
+        let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows: Vec<String> = st
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        rows.join(" | ")
+    };
+    let by_rule = plan("SELECT * FROM projections p WHERE p.decision_rule = 'r1'");
+    assert!(by_rule.contains("projections_decision_rule"), "{by_rule}");
+    let present = plan("SELECT * FROM projections p WHERE p.decision_rule IS NOT NULL");
+    assert!(present.contains("projections_decision_rule"), "{present}");
+}
+
+/// Turn a fresh v4 ledger file into the v3 file an older server left: no
+/// decision columns, no decision index, `user_version = 3`.
+fn downgrade_to_v3(path: &Path) {
+    let c = rusqlite::Connection::open(path).unwrap();
+    c.execute_batch(
+        "DROP INDEX projections_decision_rule;
+         ALTER TABLE projections DROP COLUMN decision_kind;
+         ALTER TABLE projections DROP COLUMN decision_rule;
+         PRAGMA user_version = 3;",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_v3_ledger_upgrades_with_its_rows_intact_and_old_rows_keep_a_null_decision() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("l.sqlite");
+    let before = {
+        let l = open(d.path());
+        l.insert_batch(
+            "px",
+            &[
+                start_decided("px", 1, 1, 1, None),
+                done("px", 2, 2, 1, "success", "sent", None),
+                start("px", 3, 3, 2, "ping", None),
+            ],
+            100,
+        )
+        .unwrap();
+        (inv_of(&l, "px", 1), inv_of(&l, "px", 2))
+    };
+    downgrade_to_v3(&path);
+    assert_eq!(user_version(&path), 3);
+
+    let l = open(d.path());
+    assert_eq!(user_version(&path), 4);
+    let c = rusqlite::Connection::open(&path).unwrap();
+    let has_index: bool = c
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'projections_decision_rule')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(has_index, "the upgrade creates the decision index");
+    assert_eq!(inv_of(&l, "px", 1), before.0);
+    assert_eq!(inv_of(&l, "px", 2), before.1);
+    let mut f = InvocationFilter::new(ProxyScope::All);
+    f.has_decision = Some(false);
+    assert_eq!(list_ids(&l, &f), [uuid(2), uuid(1)]);
+    f.has_decision = Some(true);
+    assert!(list_ids(&l, &f).is_empty());
+
+    // The upgraded file takes a decision on a new start and keeps the old rows.
+    l.insert_batch("px", &[start_decided("px", 4, 4, 3, Some("r9"))], 200)
+        .unwrap();
+    assert_eq!(
+        decision_of(&inv_of(&l, "px", 3)),
+        Some(("would_deny", "r9"))
+    );
+    assert_eq!(decision_of(&inv_of(&l, "px", 1)), None);
+    drop(l);
+    let l = open(d.path());
+    assert_eq!(user_version(&path), 4);
+    assert_eq!(
+        decision_of(&inv_of(&l, "px", 3)),
+        Some(("would_deny", "r9"))
+    );
+}
+
+#[test]
+fn a_projection_rebuild_fills_the_decision_columns_from_the_stored_start() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("l.sqlite");
+    let events = vec![
+        start_decided("px", 1, 1, 1, Some("r1")),
+        done("px", 2, 2, 1, "success", "sent", None),
+        start_decided("px", 3, 3, 2, None),
+    ];
+    build_v1(&path, &events, None);
+    let l = Ledger::open(&path, LedgerOptions::default()).unwrap();
+    assert_eq!(user_version(&path), 4);
+    assert_eq!(
+        decision_of(&inv_of(&l, "px", 1)),
+        Some(("would_deny", "r1"))
+    );
+    assert_eq!(decision_of(&inv_of(&l, "px", 2)), None);
+    let mut f = InvocationFilter::new(ProxyScope::All);
+    f.decision_rule = Some("r1".into());
+    assert_eq!(list_ids(&l, &f), [uuid(1)]);
 }

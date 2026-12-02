@@ -2710,9 +2710,9 @@ fn report_ids_are_remembered_for_the_longer_of_event_and_tombstone_retention() {
 }
 
 #[test]
-fn schema_v2_files_migrate_to_v3_and_keep_their_data() {
+fn schema_v2_files_migrate_to_v4_and_keep_their_data() {
     use std::os::unix::fs::PermissionsExt as _;
-    assert_eq!(SCHEMA_VERSION, 3);
+    assert_eq!(SCHEMA_VERSION, 4);
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("l.sqlite");
     {
@@ -2739,7 +2739,7 @@ fn schema_v2_files_migrate_to_v3_and_keep_their_data() {
     let v: i64 = c
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 3);
+    assert_eq!(v, 4);
     // the old gap survives with no details; inventory works
     let gaps = l.gaps("px-a").unwrap();
     assert_eq!(gaps.len(), 1);
@@ -2759,7 +2759,7 @@ fn schema_v2_files_migrate_to_v3_and_keep_their_data() {
     );
     assert_eq!(l.gaps("px-a").unwrap().len(), 2);
     drop(l);
-    // reopening a v3 file does not migrate again
+    // reopening a v4 file does not migrate again
     let l = Ledger::open(&path, LedgerOptions::default()).unwrap();
     assert_eq!(l.gaps("px-a").unwrap().len(), 2);
 }

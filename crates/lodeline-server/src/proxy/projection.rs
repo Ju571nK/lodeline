@@ -8,7 +8,8 @@
 //! invocation: arrival order, resends (an equal `event_id` collapses) and the
 //! order of the input slice never change the result. Contradictions between
 //! events are flagged, never rejected or repaired (L2 P-1..P-7, C-1..C-3).
-//! `decision` is reserved and always `None` in P1.
+//! `decision` is the would-deny decision of the start (P2 slice 1), else `None`; it
+//! never changes `lifecycle`, `outcome` or any other field.
 //!
 //! Nothing here carries arguments, results, tool names, session ids or tokens
 //! (PX-010): only closed vocabularies, identifiers and counts.
@@ -124,6 +125,13 @@ pub struct ActorInfo {
     pub credential_owner_id: Option<String>,
 }
 
+/// The start's recorded would-deny decision (slice 1: `kind` is `would_deny`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecisionInfo {
+    pub kind: String,
+    pub rule_id: String,
+}
+
 /// The stored/returned invocation record (L2 fields plus `created_seq`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
@@ -151,8 +159,8 @@ pub struct Projection {
     pub actor: Option<ActorInfo>,
     pub tool: Option<ToolInfo>,
     pub cancel_observed: bool,
-    /// Reserved (P1 has no decision event). Always `None`.
-    pub decision: Option<String>,
+    /// The would-deny decision of the start, else `None`.
+    pub decision: Option<DecisionInfo>,
     /// Proxy clock, unverified: verbatim text and parsed unix seconds.
     pub started_at: Option<String>,
     pub started_at_s: Option<i64>,
@@ -370,7 +378,7 @@ pub fn project_with(
 
     let (mut method, mut protocol_version, mut upstream_id, mut route_revision) =
         (None, None, None, None);
-    let (mut actor, mut tool) = (None, None);
+    let (mut actor, mut tool, mut decision) = (None, None, None);
     let (mut started_at, mut started_at_s, mut start_epoch_id) = (None, None, None);
     if let Some((e, s)) = start {
         method = Some(wire(&s.method));
@@ -398,6 +406,10 @@ pub fn project_with(
             Tool::Unavailable(u) => ToolInfo::Unavailable {
                 reason: wire(&u.reason),
             },
+        });
+        decision = s.decision.as_ref().map(|d| DecisionInfo {
+            kind: wire(&d.kind),
+            rule_id: d.rule_id.as_str().to_string(),
         });
         started_at = Some(e.event.occurred_at.as_str().to_string());
         started_at_s = timestamp_secs(e.event.occurred_at.as_str());
@@ -435,7 +447,7 @@ pub fn project_with(
         actor,
         tool,
         cancel_observed: cancel_observed || agg.is_some_and(|a| a.cancel_observed),
-        decision: None,
+        decision,
         started_at,
         started_at_s,
         completed_at,
@@ -494,6 +506,8 @@ pub struct InvocationFilter {
     pub outcome: Option<String>,
     pub lifecycle: Option<Lifecycle>,
     pub tool_ref: Option<String>,
+    pub decision_rule: Option<String>,
+    pub has_decision: Option<bool>,
     pub from: Option<i64>,
     pub to: Option<i64>,
     pub time_basis: TimeBasis,
@@ -566,6 +580,8 @@ impl InvocationFilter {
             outcome: None,
             lifecycle: None,
             tool_ref: None,
+            decision_rule: None,
+            has_decision: None,
             from: None,
             to: None,
             time_basis: TimeBasis::default(),

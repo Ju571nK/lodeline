@@ -732,6 +732,228 @@ async fn private_destination_flag_preserves_loopback_config_acceptance() {
     }
 }
 
+fn rule(id: &str, enforcement: &str, matcher: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "rule_id": id,
+        "effect": "deny",
+        "enforcement": enforcement,
+        "match": matcher,
+    })
+}
+
+fn with_policy(mut body: serde_json::Value, rules: Vec<serde_json::Value>) -> serde_json::Value {
+    body["routes"][0]["policy"] = serde_json::json!({ "rules": rules });
+    body
+}
+
+#[tokio::test]
+async fn policy_is_stored_served_and_audited_by_rule_id_and_enforcement_only() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    let mut body = with_policy(
+        spec("pxa", "tok-a"),
+        vec![
+            rule(
+                "block-delete",
+                "would_deny",
+                serde_json::json!({"tools": ["CANARY-delete-everything"]}),
+            ),
+            rule(
+                "only-read",
+                "would_deny",
+                serde_json::json!({
+                    "methods": ["tools/call"],
+                    "tools_except": ["CANARY-read-file"],
+                    "principals": ["claude"],
+                }),
+            ),
+        ],
+    );
+    let mut plain = body["routes"][0].clone();
+    plain.as_object_mut().unwrap().remove("policy");
+    plain["route_id"] = "r2".into();
+    plain["upstream_id"] = "up2".into();
+    body["routes"].as_array_mut().unwrap().push(plain);
+    let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+
+    let reopened = ProxyContext::load(&Fx::config(fx.dir.path()))
+        .unwrap()
+        .unwrap();
+    let stored = reopened.store.config("pxa").unwrap();
+    let stored_doc = serde_json::to_value(&stored.config).unwrap();
+    assert_eq!(
+        stored_doc["routes"][0]["policy"],
+        body["routes"][0]["policy"]
+    );
+    assert!(stored_doc["routes"][1].get("policy").is_none());
+
+    let served = get_cfg(&fx, &px, None).await;
+    assert_eq!(served.status, 200);
+    assert_eq!(served.json()["routes"], stored_doc["routes"]);
+
+    let puts = config_puts(&fx);
+    assert_eq!(puts.len(), 1);
+    assert_eq!(
+        puts[0]["policy"],
+        serde_json::json!({"r1": [
+            {"rule_id": "block-delete", "enforcement": "would_deny"},
+            {"rule_id": "only-read", "enforcement": "would_deny"},
+        ]})
+    );
+    let raw = std::fs::read_to_string(fx.p(AUDIT_FILE)).unwrap();
+    assert!(
+        !raw.contains("CANARY"),
+        "match contents reached the audit record"
+    );
+    assert!(!raw.contains("tools_except"));
+}
+
+#[tokio::test]
+async fn a_put_without_policy_adds_no_policy_to_the_audit_record() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &spec("pxa", "tok-a"))).await;
+    assert_eq!(r.status, 200);
+    let puts = config_puts(&fx);
+    assert!(puts[0].get("policy").is_none(), "{}", puts[0]);
+}
+
+#[tokio::test]
+async fn invalid_policies_are_422_and_store_nothing() {
+    let fx = Fx::new().await;
+    let a = proxy(&fx, "pxa").await;
+    let good = |id: &str| rule(id, "would_deny", serde_json::json!({"tools": ["x"]}));
+    let many: Vec<serde_json::Value> = (0..65).map(|i| good(&format!("r{i}"))).collect();
+    let cases: Vec<(&str, Vec<serde_json::Value>)> = vec![
+        ("empty rules", vec![]),
+        ("duplicate rule_id", vec![good("dup"), good("dup")]),
+        ("65 rules", many),
+        (
+            "enforcement deny",
+            vec![rule(
+                "SECRET-RULE",
+                "deny",
+                serde_json::json!({"tools": ["x"]}),
+            )],
+        ),
+        (
+            "enforcement enforce",
+            vec![rule(
+                "SECRET-RULE",
+                "enforce",
+                serde_json::json!({"tools": ["x"]}),
+            )],
+        ),
+        (
+            "effect allow",
+            vec![{
+                let mut r = good("SECRET-RULE");
+                r["effect"] = "allow".into();
+                r
+            }],
+        ),
+        (
+            "rule_id with a space",
+            vec![rule(
+                "SECRET RULE",
+                "would_deny",
+                serde_json::json!({"tools": ["x"]}),
+            )],
+        ),
+        (
+            "match without tools",
+            vec![rule("SECRET-RULE", "would_deny", serde_json::json!({}))],
+        ),
+        (
+            "match with only principals",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"principals": ["claude"]}),
+            )],
+        ),
+        (
+            "empty tools",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools": []}),
+            )],
+        ),
+        (
+            "unknown match key",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools": ["x"], "arguments": {"path": "SECRET-ARG"}}),
+            )],
+        ),
+        (
+            "other method",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"methods": ["tools/list"], "tools": ["x"]}),
+            )],
+        ),
+        (
+            "principal not in the config",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools": ["x"], "principals": ["nobody"]}),
+            )],
+        ),
+        (
+            "unknown rule key",
+            vec![{
+                let mut r = good("SECRET-RULE");
+                r["surprise"] = "SECRET-KEY".into();
+                r
+            }],
+        ),
+    ];
+    let n_cases = cases.len();
+    for (name, rules) in cases {
+        let body = with_policy(spec("pxa", "tok-a"), rules);
+        let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (422, "semantic_invalid"),
+            "{name}"
+        );
+        let text = String::from_utf8_lossy(&r.body);
+        assert!(!text.contains("SECRET"), "{name}: input echoed");
+    }
+    // policy as something other than an object with rules
+    for bad in [
+        serde_json::json!(null),
+        serde_json::json!([]),
+        serde_json::json!({}),
+        serde_json::json!({"rules": null}),
+        serde_json::json!({"rules": [], "extra": 1}),
+    ] {
+        let mut body = spec("pxa", "tok-a");
+        body["routes"][0]["policy"] = bad.clone();
+        let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
+        assert_eq!(r.status, 422, "{bad}");
+    }
+    assert!(fx.ctx.store.config("pxa").is_none());
+    let r = get_cfg(&fx, &a, None).await;
+    assert_eq!((r.status, r.code().as_str()), (404, "config_unavailable"));
+    let puts = config_puts(&fx);
+    assert!(puts.iter().filter(|l| l["http_status"] == 422).count() >= n_cases);
+    assert!(
+        puts.iter().all(|l| l.get("policy").is_none()),
+        "a refused PUT records no policy"
+    );
+    // The same route is still accepted at revision 0 with a valid policy.
+    let body = with_policy(spec("pxa", "tok-a"), vec![good("ok")]);
+    let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
+    assert_eq!(r.status, 200);
+}
+
 #[tokio::test]
 async fn an_enroll_scope_entry_in_the_proxy_file_gets_403_on_management_routes() {
     let (dir, mgmt, fp) = Fx::prepare(|fp, fp2| {

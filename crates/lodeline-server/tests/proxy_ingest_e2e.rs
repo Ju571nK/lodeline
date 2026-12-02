@@ -1676,3 +1676,123 @@ async fn a_swept_entry_frees_its_quota_and_a_start_naming_it_waits_for_a_reuploa
     );
     assert!(env.stored("pxa", 2));
 }
+
+// ---- P2 slice 1: would-deny decision on invocation.started ----------------------
+
+fn decided_call(proxy: &str, n: u32, r: &str, rule: &str) -> Value {
+    let mut ev = call(proxy, n, r);
+    ev["payload"]["decision"] = json!({"kind": "would_deny", "rule_id": rule});
+    ev
+}
+
+fn stored_decision(env: &Env, proxy: &str, n: u32) -> Option<(String, String)> {
+    env.fx
+        .ctx
+        .ledger
+        .get_invocation(proxy, &uid(1000 + n))
+        .unwrap()
+        .unwrap()
+        .invocation
+        .decision
+        .map(|d| (d.kind, d.rule_id))
+}
+
+#[tokio::test]
+async fn a_start_with_a_decision_is_accepted_stored_and_projected() {
+    let env = Env::new().await;
+    let (fx, a) = (&env.fx, &env.a);
+    env.register(a, &mref(1)).await;
+    let r = events(
+        fx,
+        a,
+        &batch(&[
+            decided_call("pxa", 1, &mref(1), "block-delete"),
+            call("pxa", 2, &mref(1)),
+        ]),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(ids(&r.json()["accepted_event_ids"]), [uid(1), uid(2)]);
+    assert_eq!(
+        stored_decision(&env, "pxa", 1),
+        Some(("would_deny".into(), "block-delete".into()))
+    );
+    assert_eq!(stored_decision(&env, "pxa", 2), None);
+
+    // An equal retransmission is a duplicate; the same event id with another
+    // rule is a conflict and changes nothing.
+    let r = events(
+        fx,
+        a,
+        &batch(&[decided_call("pxa", 1, &mref(1), "block-delete")]),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(ids(&r.json()["duplicate_event_ids"]), [uid(1)]);
+    let r = events(
+        fx,
+        a,
+        &batch(&[decided_call("pxa", 1, &mref(1), "other-rule")]),
+    )
+    .await;
+    assert_eq!((r.status, r.code().as_str()), (409, "conflict"));
+    assert_eq!(
+        stored_decision(&env, "pxa", 1),
+        Some(("would_deny".into(), "block-delete".into()))
+    );
+}
+
+#[tokio::test]
+async fn an_invalid_decision_is_refused_with_nothing_stored_or_echoed() {
+    let env = Env::new().await;
+    let (fx, a) = (&env.fx, &env.a);
+    env.register(a, &mref(1)).await;
+    let mut cases: Vec<(&str, Value)> = Vec::new();
+    let mut other_kind = decided_call("pxa", 51, &mref(1), "r1");
+    other_kind["payload"]["decision"]["kind"] = "CANARY-deny".into();
+    cases.push(("other kind", other_kind));
+    let mut extra = decided_call("pxa", 52, &mref(1), "r1");
+    extra["payload"]["decision"]["tool"] = "CANARY-tool".into();
+    cases.push(("extra field", extra));
+    let mut no_rule = decided_call("pxa", 53, &mref(1), "r1");
+    no_rule["payload"]["decision"]
+        .as_object_mut()
+        .unwrap()
+        .remove("rule_id");
+    cases.push(("missing rule_id", no_rule));
+    cases.push((
+        "bad rule_id",
+        decided_call("pxa", 54, &mref(1), "CANARY rule"),
+    ));
+    let mut null = call("pxa", 55, &mref(1));
+    null["payload"]["decision"] = Value::Null;
+    cases.push(("null decision", null));
+    let mut on_ping = ping("pxa", 56);
+    on_ping["payload"]["decision"] = json!({"kind": "would_deny", "rule_id": "r1"});
+    cases.push(("decision on a ping", on_ping));
+    let mut on_done = json!({
+        "schema_version": 1, "event_id": uid(57), "proxy_id": "pxa", "epoch_id": EP,
+        "sequence": 57, "occurred_at": "2026-10-10T00:00:00Z",
+        "event_type": "invocation.completed",
+        "payload": {
+            "invocation_id": uid(1001), "outcome": "success", "delivery_state": "sent",
+            "duration_ms": 1, "response_bytes": 1,
+        },
+    });
+    on_done["payload"]["decision"] = json!({"kind": "would_deny", "rule_id": "r1"});
+    cases.push(("decision on a completion", on_done));
+    for (name, ev) in cases {
+        let n = ev["sequence"].as_u64().unwrap() as u32;
+        let r = events(fx, a, &batch(&[ev])).await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (422, "semantic_invalid"),
+            "{name}"
+        );
+        assert!(
+            !String::from_utf8_lossy(&r.body).contains("CANARY"),
+            "{name}"
+        );
+        assert!(!env.stored("pxa", n), "{name}");
+    }
+}
