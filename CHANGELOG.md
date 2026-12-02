@@ -9,7 +9,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Added
 
-- A proxy route in the config PUT can list would-deny rules. A rule that matches a `tools/call` is recorded on that call's start event and shown by the server query (`decision`, with the `decision_rule` and `has_decision` filters). A rule records and does not block, delay or change the call. Upgrade the server first, then the proxies, then add rules.
+- A proxy route in the config PUT can list would-deny rules. A rule that matches a `tools/call` is recorded on that call's start event and shown by the server query (`decision`, with the `decision_rule` and `has_decision` filters). A rule records and does not block, delay or change the call. Upgrade the server first, then the proxies, then add rules. (#836)
 
 ### Changed
 
