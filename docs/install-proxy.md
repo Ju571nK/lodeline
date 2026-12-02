@@ -420,14 +420,14 @@ Add `policy` to a route in the same config PUT as the rest of the config:
 - `rule_id` is your choice, unique within the route, and has the same shape as the
   other IDs. Everyone who can read the proxy views sees it, so keep secrets out of it.
 - `match` takes `tools` (exact tool names) or `tools_except` (every tool not in the
-  list), and at least one of the two. It may also take `principals` (principal IDs of
-  this config) and `methods` (only `["tools/call"]`). Keys that are present must all
+  list), and at least one of the two. It may also take `principals` (IDs of principals
+  that the route allows) and `methods` (`["tools/call"]` is the one value). Keys that are present must all
   hold. Names compare byte for byte. Globs, regular expressions and unknown keys make
   the config invalid.
 - Any matching rule is a match. The first matching rule in config order is the one
   recorded.
-- One invalid rule, a repeated `rule_id` on a route, or a principal that is not in the
-  config rejects the whole config. The server answers 422 and the proxy keeps its
+- One invalid rule, a repeated `rule_id` on a route, or a principal that the route does
+  not allow rejects the whole config. The server answers 422 and the proxy keeps its
   previous config.
 - To remove the rules, PUT the route without `policy`. A `policy` with an empty `rules`
   list is invalid.
