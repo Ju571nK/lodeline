@@ -9,7 +9,7 @@
 - **릴리스 배선(2026-11-30).** Linux rpm·deb·tar.gz 릴리스 자산을 만드는 배선이 `release.yml`에 있다(소유자 결정 Q8 A, [decisions.md](decisions.md)). vendor client 측정(Q2)은 2026-11-30에 끝났고([support-matrix.md](support-matrix.md) 3절), 실제 태그는 소유자가 정한다. T-16은 목표 환경 측정이 남아 열려 있다.
 - **P1 상태(2026-11-26, origin/main 60b194dc 기준).** 관찰 경로는 구현되어 있고 시험이 있다. P1 인수는 완료되지 않았다([spec.md](spec.md) "단계별 완료 정의"). PX-012와 PX-014는 부분 구현이다. P2·P3는 구현되어 있지 않다(`crates/lodeline-proxy-api/src/config.rs`의 `Mode`는 `Observe`만 있고 [plan.md](plan.md)의 P2·P3 작업은 모두 미체크).
 - **콘솔.** 읽기 전용 proxy 화면이 있다: 상세 `apps/manager/web/src/components/Proxy/ProxyDetailView.tsx`(경로 `apps/manager/web/src/routes/_authed/proxies/$proxyId.tsx`)와 호출 목록 `apps/manager/web/src/routes/_authed/proxy-invocations/index.tsx`. 콘솔은 proxy를 바꿀 수 없다. 설정 화면(plan.md T-15)과 실제 데이터 end-to-end는 남아 있다. 브라우저 시험은 mock fleet을 쓴다.
-- **실기 측정 범위.** AWS(t4g.small 2대, AL2023 aarch64) 측정은 있고 측정 범위는 아래 2026-11 run 절에 남아 있다. Rocky 9 컨테이너의 rpm 설치 확인은 `.github/workflows/packages.yml`에 정의되어 있으나 이 문서는 실행 결과를 인용하지 않는다. vendor client 3종은 2026-11-30에 macOS에서 proxy 경유로 한 번씩 측정했다([support-matrix.md](support-matrix.md) 3절). 2026-12-02 소유자 결정(Q5 A, Q6 B): 기존 구성의 AWS 재실행은 끝났고, 목표 호스트와 성능 목표는 AWS 요금제가 유료가 될 때까지 보류하며, 공개 HTTPS run은 지금 하지 않는다. 아직 측정하지 않은 것: D2 공개 HTTPS, 목표 환경(Rocky 9, 4 vCPU, 8 GiB)과 x86_64 하드웨어에서의 [validation.md](validation.md) 성능 목표, proxy SELinux 도메인. 성능 측정 도구와 t4g.small 실측은 아래 `feat/proxy-loadgen` 절. 단일 호스트 패키지 시험은 호스트 사이 경로를 지나지 않았다.
+- **실기 측정 범위.** AWS(t4g.small 2대, AL2023 aarch64) 측정은 있고 측정 범위는 아래 2026-11 run 절에 남아 있다. Rocky 9 컨테이너의 rpm 설치 확인은 `.github/workflows/packages.yml`에 정의되어 있으나 이 문서는 실행 결과를 인용하지 않는다. vendor client 3종은 2026-11-30에 macOS에서 proxy 경유로 한 번씩 측정했다([support-matrix.md](support-matrix.md) 3절). 2026-12-02 소유자 결정(Q5 A, Q6 B): 기존 시험 구성(aarch64, AL2023)에서 다시 실행했고, 목표 호스트와 성능 목표는 4 vCPU Rocky 9 호스트를 확보할 때까지 보류하며, 공개 HTTPS run은 지금 하지 않는다. 아직 측정하지 않은 것: D2 공개 HTTPS, 목표 환경(Rocky 9, 4 vCPU, 8 GiB)과 x86_64 하드웨어에서의 [validation.md](validation.md) 성능 목표, proxy SELinux 도메인. 성능 측정 도구와 t4g.small 실측은 아래 `feat/proxy-loadgen` 절. 단일 호스트 패키지 시험은 호스트 사이 경로를 지나지 않았다.
 - **열린 항목: proxy SELinux 도메인.** `lodeline-proxy.service`는 `unconfined_service_t`로 실행된다. `packaging/selinux/`의 `lodeline.te`와 `lodeline.fc`에 proxy 규칙이 없고, 유닛 파일 주석과 `packaging/README.md`가 "proxy 도메인은 hardware verification 때까지 보류, 그동안 unconfined"라고 적는다. AWS 실기 run I(2026-11-06, AL2023, SELinux Enforcing)는 이 상태에서 AVC 0건을 확인했을 뿐, 제한된 `lodeline_proxy_t` 도메인은 없고 따라서 측정하지 않았다. 2026-12-02 소유자 결정(Q7 A): 첫 릴리스는 이 상태, 곧 unconfined로 낸다.
 - **계획 대비 gap.**
   - 설정은 `lodeline-server proxy config-put`으로 한다.
@@ -1705,7 +1705,7 @@ The check reads each package and fails on a live `/etc/lodeline/proxy.yaml`, a m
 
 ## 2026-12-02 소유자 결정 Q4·Q5·Q6·Q7 기록 (`docs/proxy-q4-q7`)
 
-문서만 바꿨다. 코드, 제품 동작, 필드, wire는 바꾸지 않았다. 결정은 [decisions.md "소유자 결정"](decisions.md)에 적었다: Q4(인증서는 `openssl`로 서명, CSR 경로와 서명 명령 없음), Q5(기존 구성의 AWS 재실행은 끝남, 목표 호스트와 성능 목표는 요금제가 유료가 될 때까지 보류, 그때까지 성능은 측정하지 않음), Q6(공개 HTTPS run은 지금 하지 않음), Q7(Rocky 9에서 unconfined로 냄).
+문서만 바꿨다. 코드, 제품 동작, 필드, wire는 바꾸지 않았다. 결정은 [decisions.md "소유자 결정"](decisions.md)에 적었다: Q4(인증서는 `openssl`로 서명, CSR 경로와 서명 명령 없음), Q5(기존 시험 구성(aarch64, AL2023)에서 다시 실행함, 목표 호스트와 성능 목표는 4 vCPU Rocky 9 호스트를 확보할 때까지 보류, 그때까지 성능은 측정하지 않음), Q6(공개 HTTPS run은 지금 하지 않음), Q7(Rocky 9에서 unconfined로 냄).
 
 - [install-proxy.md](../../install-proxy.md) section 12에 공개 HTTPS 미시험과 성능 미측정을 한 문장씩 적었다. 인증서 서명(openssl)과 unconfined는 이미 적혀 있어 그대로 뒀다.
 - [support-matrix.md](support-matrix.md) 4절 Rocky 9 행에 Q5·Q7 결정을 덧붙였다.
