@@ -72,6 +72,15 @@ fn a_value_in_the_wrong_slot_is_not_echoed() {
 }
 
 #[test]
+fn the_usage_message_ends_with_exactly_one_newline() {
+    for args in [&["demo", TOKEN][..], &["demo", "plain", TOKEN][..]] {
+        let text = fail(args).to_string();
+        assert!(text.ends_with("--help`\n"), "{args:?}: {text:?}");
+        assert!(!text.ends_with("\n\n"), "{args:?}: {text:?}");
+    }
+}
+
+#[test]
 fn the_help_topic_path_is_followed() {
     assert_guarded(&["demo", "help", "nested", TOKEN], "demo nested --help");
 }
