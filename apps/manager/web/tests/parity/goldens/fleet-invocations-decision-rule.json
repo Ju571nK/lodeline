@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/v1/fleet/proxy-invocations?decision_rule=block-writes&limit=1",
+    "path": "/api/v1/fleet/proxy-invocations?decision_rule=no-file-writes&limit=1",
     "server": "mock"
   },
   "status": 200,
@@ -27,7 +27,7 @@
         "completed_at": "<seed-304s Z>",
         "decision": {
           "kind": "would_deny",
-          "rule_id": "block-writes"
+          "rule_id": "no-file-writes"
         },
         "delivery_state": "sent",
         "duration_ms": 312,

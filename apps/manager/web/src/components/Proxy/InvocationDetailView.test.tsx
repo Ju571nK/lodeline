@@ -54,12 +54,12 @@ describe('invocation detail', () => {
   it('names the rule of a would-deny decision and says the call was forwarded', () => {
     render(
       <InvocationDetailView
-        invocation={detail({ decision: { kind: 'would_deny', rule_id: 'block-writes' } })}
+        invocation={detail({ decision: { kind: 'would_deny', rule_id: 'no-file-writes' } })}
       />,
     );
     const line = screen.getByText(/^Would deny by rule/);
     expect(line).toHaveTextContent(
-      'Would deny by rule block-writes (recorded only, the call was forwarded)',
+      'Would deny by rule no-file-writes (recorded only, the call was forwarded)',
     );
     expect(line.textContent).not.toMatch(/blocked/i);
   });

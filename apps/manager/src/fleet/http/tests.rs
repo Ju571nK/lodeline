@@ -512,7 +512,7 @@ async fn the_invocation_list_passes_the_cursor_and_every_filter_unchanged() {
             outcome: "success".into(),
             lifecycle: "completed".into(),
             tool_ref: "00000000-0000-8000-8000-000000000001".into(),
-            decision_rule: "block-writes".into(),
+            decision_rule: "no-file-writes".into(),
             has_decision: "true".into(),
             from: "2026-11-09T00:00:00Z".into(),
             to: "2026-11-10T00:00:00Z".into(),
@@ -529,7 +529,7 @@ async fn the_invocation_list_passes_the_cursor_and_every_filter_unchanged() {
     assert_eq!(
         seen.query,
         format!(
-            "actor_id=actor-1&cursor={cursor}&decision_rule=block-writes\
+            "actor_id=actor-1&cursor={cursor}&decision_rule=no-file-writes\
              &from=2026-11-09T00%3A00%3A00Z&has_decision=true&lifecycle=completed\
              &limit=25&method=tools%2Fcall&outcome=success&proxy_id=px-a&time_basis=occurred\
              &to=2026-11-10T00%3A00%3A00Z&tool_ref=00000000-0000-8000-8000-000000000001\
@@ -612,9 +612,9 @@ async fn invocation_detail_keeps_nulls_and_reads_new_enum_values_as_unknown() {
 #[tokio::test]
 async fn a_would_deny_decision_is_relayed_and_an_unknown_kind_is_kept_as_unknown() {
     let mut would_deny = invocation_detail_body();
-    would_deny["decision"] = json!({"kind": "would_deny", "rule_id": "block-writes"});
+    would_deny["decision"] = json!({"kind": "would_deny", "rule_id": "no-file-writes"});
     let mut newer = invocation_detail_body();
-    newer["decision"] = json!({"kind": "hard_deny", "rule_id": "block-writes"});
+    newer["decision"] = json!({"kind": "hard_deny", "rule_id": "no-file-writes"});
     let (c, _) = stub(move |n| match n {
         0 => json_answer(200, would_deny.clone()),
         _ => json_answer(200, newer.clone()),
@@ -630,12 +630,12 @@ async fn a_would_deny_decision_is_relayed_and_an_unknown_kind_is_kept_as_unknown
     let out = read().await;
     assert_eq!(
         out["decision"],
-        json!({"kind": "would_deny", "rule_id": "block-writes"})
+        json!({"kind": "would_deny", "rule_id": "no-file-writes"})
     );
     let out = read().await;
     assert_eq!(
         out["decision"],
-        json!({"kind": "unknown", "rule_id": "block-writes"}),
+        json!({"kind": "unknown", "rule_id": "no-file-writes"}),
         "an unknown kind is kept, not dropped and not a would_deny"
     );
 }

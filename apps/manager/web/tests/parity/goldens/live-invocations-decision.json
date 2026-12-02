@@ -21,7 +21,7 @@
         "completed_at": null,
         "decision": {
           "kind": "would_deny",
-          "rule_id": "block-writes"
+          "rule_id": "no-file-writes"
         },
         "delivery_state": null,
         "duration_ms": null,
@@ -52,7 +52,7 @@
         "completed_at": null,
         "decision": {
           "kind": "unknown",
-          "rule_id": "block-writes"
+          "rule_id": "no-file-writes"
         },
         "delivery_state": null,
         "duration_ms": null,

@@ -99,7 +99,7 @@
     "cancel_observed": false,
     "decision": {
       "kind": "would_deny",
-      "rule_id": "block-writes"
+      "rule_id": "no-file-writes"
     },
     "started_at": -305,
     "completed_at": -304,

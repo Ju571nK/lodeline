@@ -1234,7 +1234,7 @@ export const CASES: Case[] = [
     route: 'GET /api/v1/fleet/proxy-invocations',
     outcome: 'ok',
     method: 'GET',
-    path: '/api/v1/fleet/proxy-invocations?decision_rule=block-writes&limit=1',
+    path: '/api/v1/fleet/proxy-invocations?decision_rule=no-file-writes&limit=1',
   },
   {
     name: 'fleet-invocations-bad-has-decision',
@@ -2052,7 +2052,7 @@ export const CASES: Case[] = [
     'GET /api/v1/fleet/proxy-invocations',
     '/api/v1/fleet/proxy-invocations?proxy_id=px-a&upstream_id=up1&actor_id=actor-1' +
       '&method=tools%2Fcall&outcome=success&lifecycle=completed' +
-      '&tool_ref=00000000-0000-8000-8000-000000000001&decision_rule=block-writes&has_decision=true' +
+      '&tool_ref=00000000-0000-8000-8000-000000000001&decision_rule=no-file-writes&has_decision=true' +
       '&from=2026-01-01T00:00:00Z' +
       `&to=2026-01-03T00:00:00Z&time_basis=occurred&limit=1&cursor=${INVOCATION_CURSOR}`,
     {
@@ -2122,7 +2122,7 @@ export const CASES: Case[] = [
           actor: null,
           tool: null,
           cancel_observed: false,
-          decision: { kind, rule_id: 'block-writes' },
+          decision: { kind, rule_id: 'no-file-writes' },
           started_at: LIVE_TS,
           completed_at: null,
           first_received_at: LIVE_TS,

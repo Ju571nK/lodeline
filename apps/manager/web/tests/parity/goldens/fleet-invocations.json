@@ -94,7 +94,7 @@
         "completed_at": "<seed-304s Z>",
         "decision": {
           "kind": "would_deny",
-          "rule_id": "block-writes"
+          "rule_id": "no-file-writes"
         },
         "delivery_state": "sent",
         "duration_ms": 312,

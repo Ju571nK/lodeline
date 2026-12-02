@@ -17,10 +17,10 @@ function stubFetch() {
 describe('invocation list query', () => {
   it('sends the decision filters as the server names them', async () => {
     const seen = stubFetch();
-    await fleetInvocations({ hasDecision: true, decisionRule: 'block-writes', cursor: 'c1' });
+    await fleetInvocations({ hasDecision: true, decisionRule: 'no-file-writes', cursor: 'c1' });
     const q = seen();
     expect(q.get('has_decision')).toBe('true');
-    expect(q.get('decision_rule')).toBe('block-writes');
+    expect(q.get('decision_rule')).toBe('no-file-writes');
     expect(q.get('cursor')).toBe('c1');
   });
 

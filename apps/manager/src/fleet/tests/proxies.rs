@@ -212,7 +212,7 @@ fn events(proxy: &str, first_id: u32, payloads: Vec<(&str, Value)>) -> Vec<Proxy
 }
 
 const WOULD_DENY_INVOCATION: u32 = 3;
-const WOULD_DENY_RULE: &str = "block-writes";
+const WOULD_DENY_RULE: &str = "no-file-writes";
 
 /// px-a's invocations: 1 started, 2 to 7 completed with each outcome, 8 a completion without its
 /// start, 9 a cancel without a start, 10 a success that contradicts its malformed start, and 11
@@ -628,7 +628,7 @@ async fn the_http_client_reads_the_invocation_routes_of_a_real_server() {
             page.items.len() - 1,
         ),
         (
-            "decision_rule=block-writes",
+            "decision_rule=no-file-writes",
             InvocationsParams {
                 decision_rule: WOULD_DENY_RULE.into(),
                 ..Default::default()
