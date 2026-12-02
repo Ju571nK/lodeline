@@ -41,6 +41,8 @@ fn usage_errors_do_not_echo_argument_values() {
         assert!(!stderr.contains(TOKEN_SHAPED), "{args:?}: {stderr}");
         assert!(stderr.contains("not echoed"), "{args:?}: {stderr}");
         assert!(stderr.contains(help), "{args:?}: {stderr}");
+        assert!(stderr.ends_with("--help`\n"), "{args:?}: {stderr:?}");
+        assert!(!stderr.ends_with("\n\n"), "{args:?}: {stderr:?}");
     }
 }
 
