@@ -170,8 +170,8 @@ async fn upstream(tools: &[(&str, &str)], page_size: usize) -> Upstream {
 
 // ---------------------------------------------------------------- harness
 
-fn spec(up_port: u16) -> Value {
-    json!({
+fn spec(up_port: u16, policy: Option<Value>) -> Value {
+    let mut spec = json!({
         "schema_version": 1,
         "proxy_id": PROXY,
         "allowed_origins": ["https://app.example.com"],
@@ -187,7 +187,11 @@ fn spec(up_port: u16) -> Value {
             "verifiers": [{"key_id": "k1", "verifier": verifier_for(CLIENT_TOKEN)}],
             "routes": ["r1"],
         }],
-    })
+    });
+    if let Some(p) = policy {
+        spec["routes"][0]["policy"] = p;
+    }
+    spec
 }
 
 struct H {
@@ -222,6 +226,14 @@ async fn mgmt_call(
 
 impl H {
     async fn new(tools: &[(&str, &str)], page_size: usize) -> Option<H> {
+        Self::with_policy(tools, page_size, None).await
+    }
+
+    async fn with_policy(
+        tools: &[(&str, &str)],
+        page_size: usize,
+        policy: Option<Value>,
+    ) -> Option<H> {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let pki = pki("inv")?;
         let up = upstream(tools, page_size).await;
@@ -259,7 +271,7 @@ impl H {
             "PUT",
             &format!("/v1/proxies/{PROXY}/config"),
             T_CFG,
-            json!({"expected_revision": 0, "config": spec(up.port)}),
+            json!({"expected_revision": 0, "config": spec(up.port, policy)}),
         )
         .await;
         assert_eq!(st, 200, "config put: {b}");
@@ -1016,6 +1028,130 @@ async fn real_invocations_replay_deduplicate_and_refuse_before_dispatch() {
         assert!(!query.contains(canary));
     }
     px.stop().await;
+}
+
+/// P2 slice 1 on the production path: rules in the applied config put a
+/// `would_deny` decision on the durable start of a matching call and on no other,
+/// both calls are answered as without rules, and no tool name, argument, result
+/// or credential reaches the spool.
+#[tokio::test]
+async fn would_deny_rules_are_recorded_on_the_start_and_change_nothing() {
+    use lodeline_proxy::ingest_client::EventSource;
+    const ARG: &str = "raw-argument-canary-41c7";
+    const ARG_ERR: &str = "raw-error-argument-canary-9b20";
+    let policy = json!({"rules": [
+        {"rule_id": "no-alpha", "effect": "deny", "enforcement": "would_deny",
+         "match": {"tools": [NAMES[0]]}},
+        {"rule_id": "claude-only-alpha-beta", "effect": "deny", "enforcement": "would_deny",
+         "match": {"tools_except": [NAMES[0], NAMES[1]], "principals": ["claude"]}},
+    ]});
+    let Some(h) = H::with_policy(
+        &[
+            (NAMES[0], "private-description-canary"),
+            (NAMES[1], "err tool"),
+            (NAMES[2], "third"),
+        ],
+        10,
+        Some(policy),
+    )
+    .await
+    else {
+        return;
+    };
+    let px = start_proxy(&h, Duration::from_millis(30)).await;
+    let spool = px.spool.as_ref().unwrap().clone();
+    eventually("initial events delivered", || async {
+        spool.snapshot().unsent_events == 0
+    })
+    .await;
+    spool.set_delivery_paused_for_test(true);
+    assert_eq!(px.list_all().await, 3);
+    eventually("local inventory complete", || async {
+        h.status()
+            .is_some_and(|s| s.registry.pending_entries.get() > 0)
+            || !h.snapshots().await.is_empty()
+    })
+    .await;
+    let call = |id: u64, name: &str, arg: &str| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":{"k":arg}}});
+    let (st, ok) = px.call(call(80, NAMES[0], ARG)).await;
+    assert_eq!(st, 200);
+    assert!(ok.to_string().contains("private-result-canary"), "{ok}");
+    let (st, err) = px.call(call(81, NAMES[1], ARG_ERR)).await;
+    assert_eq!(st, 200);
+    assert!(err.to_string().contains(ERROR_CANARY), "{err}");
+    let (st, third) = px.call(call(82, NAMES[2], ARG)).await;
+    assert_eq!(st, 200);
+    assert!(
+        third.to_string().contains("private-result-canary"),
+        "{third}"
+    );
+    assert_eq!(
+        h.up.state.lock().unwrap().calls,
+        3,
+        "every call is forwarded"
+    );
+    eventually("all relay events spooled", || async {
+        spool.snapshot().unsent_events >= 6
+    })
+    .await;
+    px.stop().await;
+    drop(spool);
+    let bootstrap =
+        Bootstrap::from_yaml(&h.bootstrap_yaml("127.0.0.1:0"), h.pki.dir.path()).unwrap();
+    let lifecycle = common::retry_locked(|| async {
+        Ok(lodeline_proxy::lifecycle::Lifecycle::start(&bootstrap)?)
+    })
+    .await
+    .unwrap_or_else(|e| panic!("the proxy restarts: {e}\n{}", h.lock_report()));
+    let mut source = lifecycle.open_spool(&Default::default()).unwrap();
+    let events = source.next_events(100, &Default::default());
+    let raw = serde_json::to_string(&events).unwrap();
+    for canary in [
+        ARG,
+        ARG_ERR,
+        NAMES[0],
+        NAMES[1],
+        NAMES[2],
+        "private-description-canary",
+        "private-result-canary",
+        ERROR_CANARY,
+        CLIENT_TOKEN,
+        "UPSTREAM-SECRET-VALUE",
+    ] {
+        assert!(!raw.contains(canary), "{canary} in the audit spool");
+    }
+    let vals: Vec<Value> = events
+        .iter()
+        .map(|e| serde_json::to_value(e).unwrap())
+        .collect();
+    let starts: Vec<&Value> = vals
+        .iter()
+        .filter(|e| {
+            e["event_type"] == "invocation.started" && e["payload"]["method"] == "tools/call"
+        })
+        .collect();
+    assert_eq!(starts.len(), 3);
+    let decision = |i: usize| starts[i]["payload"].get("decision").cloned();
+    assert_eq!(
+        decision(0),
+        Some(json!({"kind": "would_deny", "rule_id": "no-alpha"}))
+    );
+    assert_eq!(
+        decision(1),
+        None,
+        "the second tool is excluded by tools_except"
+    );
+    assert_eq!(
+        decision(2),
+        Some(json!({"kind": "would_deny", "rule_id": "claude-only-alpha-beta"}))
+    );
+    for e in vals
+        .iter()
+        .filter(|e| e["event_type"] != "invocation.started")
+    {
+        assert!(e["payload"].get("decision").is_none());
+    }
+    source.close().await;
 }
 
 /// AC-05 on the real binary: canaries in the arguments, the result and an

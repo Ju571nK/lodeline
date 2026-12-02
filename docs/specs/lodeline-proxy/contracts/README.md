@@ -81,7 +81,7 @@ P1 invocation started/completed와 nonterminal cancel_requested 관찰만 정의
   `invocation.cancel_requested`에는 없다. **슬라이스 1은 호출을 거절하거나 바꾸지 않는다.** 이 필드가 있어도 호출은 그대로 전달되고
   completion은 이 필드가 없을 때와 같다. 새 completion reason도 `denied` 사용도 없다. 아래 `denied`는 지금처럼 enforce를 뜻하지 않는다.
   schema는 [proxy-event.schema.json](proxy-event.schema.json), 검사는 [check_schema.py](check_schema.py)(긍정 예 1건과 거절 예: 다른 kind, 빠진 필드,
-  추가 필드, null, 빈 객체, completion·cancel payload, `tools/call`이 아닌 start). `lodeline-proxy-api`의 DTO와 검증은 있고(S2) 서버는 이 필드를 수집·저장하고 조회로 돌려준다(S4). proxy는 아직 이 필드를 만들지 않는다.
+  추가 필드, null, 빈 객체, completion·cancel payload, `tools/call`이 아닌 start). `lodeline-proxy-api`의 DTO와 검증은 있고(S2) proxy는 config를 적용할 때 규칙을 컴파일해 start에 이 필드를 기록하며(S3) 서버는 이 필드를 수집·저장하고 조회로 돌려준다(S4).
 
 ## P1 API 후보와 권한
 

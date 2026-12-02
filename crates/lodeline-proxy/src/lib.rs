@@ -20,6 +20,7 @@ pub mod jcs;
 pub mod lifecycle;
 pub mod limits;
 pub mod mcp;
+pub mod policy;
 pub mod registry_client;
 pub mod registry_key;
 pub mod registry_store;

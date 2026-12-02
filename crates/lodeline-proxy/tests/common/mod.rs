@@ -305,6 +305,7 @@ pub struct R<'a> {
     pub principals: Vec<(&'a str, &'a str)>,
     pub origins: Vec<&'a str>,
     pub allow_private: bool,
+    pub policy: Option<lodeline_proxy_api::policy::RoutePolicy>,
 }
 
 impl<'a> R<'a> {
@@ -315,7 +316,12 @@ impl<'a> R<'a> {
             principals: principals.to_vec(),
             origins: vec![],
             allow_private: false,
+            policy: None,
         }
+    }
+    pub fn policy(mut self, p: lodeline_proxy_api::policy::RoutePolicy) -> Self {
+        self.policy = Some(p);
+        self
     }
     pub fn origins(mut self, o: &[&'a str]) -> Self {
         self.origins = o.to_vec();
@@ -370,6 +376,7 @@ pub fn try_table(
                 .collect(),
             allowed_origins: r.origins.iter().map(|s| s.to_string()).collect(),
             allow_private_destination: r.allow_private,
+            policy: r.policy.clone(),
             limits: Default::default(),
             scope: None,
         })

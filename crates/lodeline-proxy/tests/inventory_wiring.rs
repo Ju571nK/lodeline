@@ -118,6 +118,7 @@ impl Rig {
             task_augmented: false,
             request_bytes: 10,
             received_at: SystemTime::now(),
+            would_deny: None,
         };
         self.sink.request_started(&started).await;
         self.sink.observe(Observation::Completed(Completed {
@@ -455,6 +456,7 @@ impl Rig {
             task_augmented: false,
             request_bytes: 10,
             received_at: SystemTime::now(),
+            would_deny: None,
         };
         self.sink.request_started(&started).await;
     }

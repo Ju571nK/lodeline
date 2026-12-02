@@ -52,10 +52,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use lodeline_proxy_api::event::{
-    CompletionReason, DeliveryState, InvocationCancelRequested, InvocationCompleted,
-    InvocationStarted, MetadataUnavailableReason, Method as EventMethod, Outcome as EventOutcome,
-    ProtocolVersion, Tool, ToolIdentified, ToolMetadataUnavailable, ToolUnavailable,
-    UnavailableReason,
+    CompletionReason, Decision, DecisionKind, DeliveryState, InvocationCancelRequested,
+    InvocationCompleted, InvocationStarted, MetadataUnavailableReason, Method as EventMethod,
+    Outcome as EventOutcome, ProtocolVersion, Tool, ToolIdentified, ToolMetadataUnavailable,
+    ToolUnavailable, UnavailableReason,
 };
 use lodeline_proxy_api::{
     EventPayload, GapReport, Id, MetadataRef, NonNegativeI64, PositiveI64, ProxyEvent, Timestamp,
@@ -803,7 +803,14 @@ impl InvocationSink {
         };
         let Some(ev) = self.shared.envelope(
             ts(s.received_at),
-            EventPayload::Started(started_of(audit, &invocation_id, &s.call, s.method, tool)),
+            EventPayload::Started(started_of(
+                audit,
+                &invocation_id,
+                &s.call,
+                s.method,
+                tool,
+                decision_of(s),
+            )),
         ) else {
             return self.refuse_start();
         };
@@ -867,7 +874,7 @@ impl InvocationSink {
             ),
             _ => (None, None),
         };
-        let mut started = started_of(audit, &invocation_id, &r.call, method, tool);
+        let mut started = started_of(audit, &invocation_id, &r.call, method, tool, None);
         started.protocol_version = protocol;
         let elapsed = SystemTime::now()
             .duration_since(r.received_at)
@@ -1008,12 +1015,25 @@ fn settle_start(
     }
 }
 
+/// The would-deny decision of a start. Only a `tools/call` carries one (the
+/// event contract rejects it elsewhere), and it names the rule, never the call.
+fn decision_of(s: &RequestStarted) -> Option<Decision> {
+    if s.method != Method::ToolsCall {
+        return None;
+    }
+    s.would_deny.clone().map(|rule_id| Decision {
+        kind: DecisionKind::WouldDeny,
+        rule_id,
+    })
+}
+
 fn started_of(
     audit: &AuditContext,
     invocation_id: &Uuid,
     call: &CallRef,
     method: Method,
     tool: Option<Tool>,
+    decision: Option<Decision>,
 ) -> InvocationStarted {
     InvocationStarted {
         invocation_id: invocation_id.clone(),
@@ -1023,7 +1043,7 @@ fn started_of(
         method: event_method(method),
         actor: audit.actor.clone(),
         tool,
-        decision: None,
+        decision,
     }
 }
 
@@ -1241,6 +1261,7 @@ mod tests {
             task_augmented: false,
             request_bytes: 10,
             received_at: SystemTime::now(),
+            would_deny: None,
         }
     }
 
@@ -1295,6 +1316,64 @@ mod tests {
             cancel_requested: cancel,
             tool_list: None,
         }
+    }
+
+    /// One start per case, then every spool event as JSON.
+    async fn spooled_starts(cases: Vec<RequestStarted>) -> Vec<serde_json::Value> {
+        let d = tempfile::tempdir().unwrap();
+        let sp = spool(d.path());
+        let (g, _) = gaps();
+        let (sink, h) =
+            InvocationSink::start(Admission::new(sp.clone()), "px-1", sp.epoch_id(), None, g)
+                .unwrap();
+        for s in &cases {
+            assert_eq!(sink.request_started(s).await, StartVerdict::Proceed);
+        }
+        h.shutdown(Duration::from_secs(5)).await;
+        events(d.path())
+    }
+
+    fn denied(mut s: RequestStarted, rule: &str) -> RequestStarted {
+        s.would_deny = Some(Id::new(rule).unwrap());
+        s
+    }
+
+    #[tokio::test]
+    async fn a_would_deny_match_is_a_decision_on_the_durable_start() {
+        let name = || ToolField::Name(ToolName::parse("private-tool-canary").unwrap());
+        let ev = spooled_starts(vec![
+            denied(started(1, Method::ToolsCall, name()), "no-delete"),
+            started(2, Method::ToolsCall, name()),
+        ])
+        .await;
+        assert_eq!(
+            ev[0]["payload"]["decision"],
+            serde_json::json!({"kind": "would_deny", "rule_id": "no-delete"})
+        );
+        assert_eq!(
+            ev[0]["payload"]["tool"]["status"], "metadata_unavailable",
+            "a tool absent from the inventory is still judged"
+        );
+        assert!(
+            ev[1]["payload"].get("decision").is_none(),
+            "no match, no key"
+        );
+        let raw = serde_json::to_string(&ev).unwrap();
+        assert!(
+            !raw.contains("private-tool-canary"),
+            "no tool name in the spool"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_tools_call_start_carries_a_decision() {
+        let ev = spooled_starts(vec![denied(
+            started(1, Method::Ping, ToolField::NotApplicable),
+            "stray",
+        )])
+        .await;
+        assert_eq!(ev.len(), 1, "the start is still recorded");
+        assert!(ev[0]["payload"].get("decision").is_none());
     }
 
     #[tokio::test]
