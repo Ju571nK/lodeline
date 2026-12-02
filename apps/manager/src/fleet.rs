@@ -104,6 +104,8 @@ pub struct InvocationsParams {
     pub outcome: String,
     pub lifecycle: String,
     pub tool_ref: String,
+    pub decision_rule: String,
+    pub has_decision: String,
     pub from: String,
     pub to: String,
     pub time_basis: String,

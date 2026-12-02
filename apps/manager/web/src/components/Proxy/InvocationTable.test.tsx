@@ -70,6 +70,27 @@ describe('invocation list', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
+  it('badges a would-deny decision as recorded only, and never as a block', async () => {
+    await renderRows([
+      invocation({ decision: { kind: 'would_deny', rule_id: 'block-writes' } }),
+      invocation({ invocation_id: '00000000-0000-4000-8000-000000000402', decision: null }),
+    ]);
+    const [, decided, plain] = screen.getAllByRole('row');
+    expect(within(decided).getByText('would deny')).toBeInTheDocument();
+    expect(decided).toHaveTextContent('rule block-writes');
+    expect(decided).toHaveTextContent('Success');
+    expect(decided).not.toHaveTextContent(/blocked/i);
+    expect(within(plain).queryByText('would deny')).not.toBeInTheDocument();
+  });
+
+  it('keeps a decision kind from a newer server visible, and never as would deny', async () => {
+    await renderRows([invocation({ decision: { kind: 'unknown', rule_id: 'r-1' } })]);
+    const row = screen.getAllByRole('row')[1];
+    expect(within(row).queryByText('would deny')).not.toBeInTheDocument();
+    expect(row).toHaveTextContent('Decision from a newer server');
+    expect(row).toHaveTextContent('rule r-1');
+  });
+
   it('never reads a lifecycle from a newer server as success', () => {
     const status = invocationStatus(invocation({ lifecycle: 'unknown', outcome: 'success' }));
     expect(status.label).toBe('Unknown (newer server)');

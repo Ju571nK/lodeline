@@ -199,8 +199,7 @@ pub struct InvocationsPage {
     pub next_cursor: Option<String>,
 }
 
-/// One invocation as the server projects it from its events (L2). The server's reserved
-/// `decision` is not read.
+/// One invocation as the server projects it from its events (L2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InvocationSummary {
     pub invocation_id: String,
@@ -224,6 +223,8 @@ pub struct InvocationSummary {
     pub actor: Option<Actor>,
     pub tool: Option<Tool>,
     pub cancel_observed: bool,
+    #[serde(skip)]
+    pub decision: Option<Decision>,
     /// Proxy clock, unverified.
     pub started_at: Option<String>,
     pub completed_at: Option<String>,
@@ -233,6 +234,22 @@ pub struct InvocationSummary {
     pub start_epoch_id: Option<String>,
     pub epoch_superseded: bool,
     pub flags: Vec<String>,
+}
+
+/// The policy decision of a start. Slice 1 records `would_deny` only: the call was forwarded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Decision {
+    pub kind: DecisionKind,
+    pub rule_id: String,
+}
+
+/// A decision kind. A value this build does not know reads as `unknown`, never as a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionKind {
+    WouldDeny,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

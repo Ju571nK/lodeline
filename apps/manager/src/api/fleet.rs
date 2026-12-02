@@ -124,6 +124,8 @@ pub async fn invocations(State(s): State<AppState>, uri: Uri) -> Response {
                 outcome: q.get("outcome").into(),
                 lifecycle: q.get("lifecycle").into(),
                 tool_ref: q.get("tool_ref").into(),
+                decision_rule: String::new(),
+                has_decision: String::new(),
                 from: q.get("from").into(),
                 to: q.get("to").into(),
                 time_basis: q.get("time_basis").into(),
