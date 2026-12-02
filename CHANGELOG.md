@@ -10,9 +10,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 ## [0.24.1] - 2026-12-02
 
 **Upgrade.** Scores do not change for the same files: no scoring rule or rule pack parser rule changed
-since 0.24.0. The server migrates its proxy ledger from schema 3 to 4 on the first start of 0.24.1
-(#835). A server older than 0.24.1 refuses to open a ledger at schema 4, so go back only with a
-restored backup. Invocation list cursors issued before the upgrade stop working and the server answers
+since 0.24.0. Back up the proxy ledger database before you upgrade the server: the server migrates it from schema 3 to 4 on the first start of 0.24.1 (#835), and a server older than 0.24.1 refuses to open a schema 4 ledger, so going back needs that backup. Invocation list cursors issued before the upgrade stop working and the server answers
 them with `invalid_cursor` (#835). To use would-deny rules, upgrade the server first, then every proxy,
 and only then add rules: an older proxy rejects a config that has `policy` and stops forwarding when its
 config TTL runs out, and an older server refuses a start record that has `decision` (#833, #834, #835).
