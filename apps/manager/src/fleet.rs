@@ -407,6 +407,8 @@ impl Request {
                 set("outcome", p.outcome.clone());
                 set("lifecycle", p.lifecycle.clone());
                 set("tool_ref", p.tool_ref.clone());
+                set("decision_rule", p.decision_rule.clone());
+                set("has_decision", p.has_decision.clone());
                 set("from", p.from.clone());
                 set("to", p.to.clone());
                 set("time_basis", p.time_basis.clone());

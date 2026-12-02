@@ -1,6 +1,7 @@
 import type { InvocationDetail } from '@/api/proxies';
 import { Card, Empty } from '@/components/Host/HostMetaCard';
 import {
+  decisionView,
   flagName,
   formatBytes,
   invocationStatus,
@@ -15,6 +16,7 @@ export function InvocationDetailView({ invocation: inv }: { invocation: Invocati
   const claim = reportedClaim(inv);
   const tool = inv.tool;
   const actor = inv.actor;
+  const decision = decisionView(inv.decision);
   return (
     <div className="space-y-4">
       <header className="space-y-1">
@@ -25,6 +27,12 @@ export function InvocationDetailView({ invocation: inv }: { invocation: Invocati
           <span className="text-text-muted">lifecycle {lifecycleLabel[inv.lifecycle]}</span>
         </p>
         {status.note && !status.flagged && <p className="text-xs text-text-muted">{status.note}</p>}
+        {decision && (
+          <p className="text-xs">
+            <TonePill tone={decision.tone}>{decision.label}</TonePill>{' '}
+            <span className="text-text-muted">{decision.line}</span>
+          </p>
+        )}
       </header>
 
       {status.flagged && (

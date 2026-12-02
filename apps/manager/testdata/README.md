@@ -69,7 +69,7 @@ this console. Each object is a `GET /v1/proxy-invocations/{id}` body as `src/fle
 reads it, newest first. Numbers under `*_at` keys are second offsets from the seed. The ten
 invocations cover every lifecycle and every outcome, a `completion_without_start` and an
 `integrity_conflict` that the proxy reported as success, a `started` invocation whose epoch was
-superseded, and a detail with 40 events of which the server lists 32 (`events_truncated`).
+superseded, and a detail with 40 events of which the server lists 32 (`events_truncated`). Invocation 403 carries a `would_deny` decision for rule `block-writes`; the others carry `decision: null`.
 
 ## mock-proxy-inventory.json
 

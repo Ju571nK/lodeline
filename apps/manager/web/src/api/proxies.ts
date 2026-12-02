@@ -237,6 +237,8 @@ export function fleetInvocations(
   if (p.method) q.set('method', p.method);
   if (p.outcome) q.set('outcome', p.outcome);
   if (p.lifecycle) q.set('lifecycle', p.lifecycle);
+  if (p.hasDecision !== undefined) q.set('has_decision', String(p.hasDecision));
+  if (p.decisionRule) q.set('decision_rule', p.decisionRule);
   const s = q.toString();
   return api<InvocationsPage>(`/fleet/proxy-invocations${s ? `?${s}` : ''}`, { signal });
 }

@@ -223,7 +223,7 @@ pub struct InvocationSummary {
     pub actor: Option<Actor>,
     pub tool: Option<Tool>,
     pub cancel_observed: bool,
-    #[serde(skip)]
+    /// `null` when no rule matched.
     pub decision: Option<Decision>,
     /// Proxy clock, unverified.
     pub started_at: Option<String>,

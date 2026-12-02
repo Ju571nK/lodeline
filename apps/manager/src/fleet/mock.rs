@@ -234,7 +234,8 @@ impl Mock {
                 "cancel_without_start",
                 "integrity_conflict",
             ],
-        ) || !known(&p.time_basis, &["received", "occurred"])
+        ) || !known(&p.has_decision, &["true", "false"])
+            || !known(&p.time_basis, &["received", "occurred"])
             || p.limit > 500
         {
             return Err(FleetError::InvalidFilter);
@@ -264,6 +265,12 @@ impl Mock {
                         &p.tool_ref,
                         i.tool.as_ref().and_then(|t| t.metadata_ref.as_deref()),
                     )
+                    && is(
+                        &p.decision_rule,
+                        i.decision.as_ref().map(|d| d.rule_id.as_str()),
+                    )
+                    && (p.has_decision.is_empty()
+                        || (p.has_decision == "true") == i.decision.is_some())
                     && from.is_none_or(|f| at.is_some_and(|t| t >= f))
                     && to.is_none_or(|e| at.is_some_and(|t| t < e))
             })

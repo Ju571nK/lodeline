@@ -50,6 +50,12 @@ An invocation shows an outcome only when its lifecycle is `completed`. A
 values are the proxy's uncorroborated claim, never a headline value. `invocationStatus` in
 `web/src/lib/proxy.ts` is the one place that decides this; do not decide it in a component.
 
+An invocation's `decision` (a `would_deny` kind and a rule id) is a recording: the call was
+forwarded. The console shows it as "would deny (recorded only, the call was forwarded)", never as
+blocked or denied and never in an error color, and a kind it does not know shows as unknown.
+`decisionView` in `web/src/lib/proxy.ts` is the one place that words it. The list filters
+`decision_rule` and `has_decision` go to the server as given.
+
 This folder is its own Cargo workspace. The root workspace does not build it,
 `.github/workflows/manager.yml` tests it, root `ci.yml` ignores `apps/**`, and
 `.github/workflows/release.yml` ships it. Its version is the root workspace version, and a

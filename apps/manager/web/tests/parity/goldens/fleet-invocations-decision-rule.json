@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/fleet/proxy-invocations?decision_rule=block-writes&limit=1",
+    "server": "mock"
+  },
+  "status": 200,
+  "headers": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+    "content-type": "application/json",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+  },
+  "cookies": [],
+  "body": {
+    "items": [
+      {
+        "actor": {
+          "actor_id": "alice",
+          "actor_kind": "non_human",
+          "authentication_method": "bearer",
+          "credential_owner_id": "team-platform",
+          "evidence_source": "proxy_credential_mapping"
+        },
+        "cancel_observed": false,
+        "completed_at": "<seed-304s Z>",
+        "decision": {
+          "kind": "would_deny",
+          "rule_id": "block-writes"
+        },
+        "delivery_state": "sent",
+        "duration_ms": 312,
+        "epoch_superseded": false,
+        "first_received_at": "<seed-5m Z>",
+        "flags": [],
+        "invocation_id": "00000000-0000-4000-8000-000000000403",
+        "last_received_at": "<seed-299s Z>",
+        "lifecycle": "completed",
+        "method": "tools/call",
+        "outcome": "success",
+        "protocol_version": "2025-11-25",
+        "proxy_id": "px-edge-01",
+        "reason": null,
+        "reported_delivery_state": null,
+        "reported_outcome": null,
+        "reported_reason": null,
+        "response_bytes": 2048,
+        "route_revision": 7,
+        "start_epoch_id": "00000000-0000-4000-8000-0000000000e1",
+        "started_at": "<seed-305s Z>",
+        "tool": {
+          "metadata_ref": "00000000-0000-8000-8000-000000000701",
+          "status": "identified"
+        },
+        "upstream_id": "github-mcp"
+      }
+    ],
+    "next_cursor": null
+  }
+}

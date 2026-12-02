@@ -19,6 +19,7 @@
         "actor": null,
         "cancel_observed": false,
         "completed_at": "<seed-95s Z>",
+        "decision": null,
         "delivery_state": null,
         "duration_ms": 41,
         "epoch_superseded": false,
