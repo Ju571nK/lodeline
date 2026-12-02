@@ -1803,6 +1803,24 @@ async fn a_matching_would_deny_rule_changes_no_byte() {
     assert_eq!(unmatched, base);
 }
 
+/// `principals` is judged on the server-issued id of the credential the call
+/// authenticated with: `pa` here, whatever the caller claims.
+#[tokio::test]
+async fn a_rule_narrowed_to_a_principal_judges_the_authenticated_principal() {
+    let body = call("1", "echo", "{}");
+    let claim = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","principal":"pb","params":{"name":"echo","arguments":{},"_meta":{"principal_id":"pb"}}}"#;
+    for (principals, expect) in [(["pa"], Some("r")), (["pb"], None)] {
+        let rules = serde_json::json!([rule(
+            "r",
+            serde_json::json!({"tools": ["echo"], "principals": principals})
+        )]);
+        for b in [&body, &claim.to_string()] {
+            let (_, dec) = wire_of(Some(route_policy(rules.clone())), b, OK_REPLY).await;
+            assert_eq!(dec, [expect.map(String::from)], "{principals:?}");
+        }
+    }
+}
+
 /// The same over random rule sets: whatever the rules, the bytes equal the run
 /// without policy, and the recorded rule is the first matching one.
 #[tokio::test]

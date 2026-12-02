@@ -52,10 +52,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use lodeline_proxy_api::event::{
-    CompletionReason, DeliveryState, InvocationCancelRequested, InvocationCompleted,
-    InvocationStarted, MetadataUnavailableReason, Method as EventMethod, Outcome as EventOutcome,
-    ProtocolVersion, Tool, ToolIdentified, ToolMetadataUnavailable, ToolUnavailable,
-    UnavailableReason,
+    CompletionReason, Decision, DecisionKind, DeliveryState, InvocationCancelRequested,
+    InvocationCompleted, InvocationStarted, MetadataUnavailableReason, Method as EventMethod,
+    Outcome as EventOutcome, ProtocolVersion, Tool, ToolIdentified, ToolMetadataUnavailable,
+    ToolUnavailable, UnavailableReason,
 };
 use lodeline_proxy_api::{
     EventPayload, GapReport, Id, MetadataRef, NonNegativeI64, PositiveI64, ProxyEvent, Timestamp,
@@ -803,7 +803,14 @@ impl InvocationSink {
         };
         let Some(ev) = self.shared.envelope(
             ts(s.received_at),
-            EventPayload::Started(started_of(audit, &invocation_id, &s.call, s.method, tool)),
+            EventPayload::Started(started_of(
+                audit,
+                &invocation_id,
+                &s.call,
+                s.method,
+                tool,
+                decision_of(s),
+            )),
         ) else {
             return self.refuse_start();
         };
@@ -867,7 +874,7 @@ impl InvocationSink {
             ),
             _ => (None, None),
         };
-        let mut started = started_of(audit, &invocation_id, &r.call, method, tool);
+        let mut started = started_of(audit, &invocation_id, &r.call, method, tool, None);
         started.protocol_version = protocol;
         let elapsed = SystemTime::now()
             .duration_since(r.received_at)
@@ -1008,12 +1015,25 @@ fn settle_start(
     }
 }
 
+/// The would-deny decision of a start. Only a `tools/call` carries one (the
+/// event contract rejects it elsewhere), and it names the rule, never the call.
+fn decision_of(s: &RequestStarted) -> Option<Decision> {
+    if s.method != Method::ToolsCall {
+        return None;
+    }
+    s.would_deny.clone().map(|rule_id| Decision {
+        kind: DecisionKind::WouldDeny,
+        rule_id,
+    })
+}
+
 fn started_of(
     audit: &AuditContext,
     invocation_id: &Uuid,
     call: &CallRef,
     method: Method,
     tool: Option<Tool>,
+    decision: Option<Decision>,
 ) -> InvocationStarted {
     InvocationStarted {
         invocation_id: invocation_id.clone(),
@@ -1023,7 +1043,7 @@ fn started_of(
         method: event_method(method),
         actor: audit.actor.clone(),
         tool,
-        decision: None,
+        decision,
     }
 }
 

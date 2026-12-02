@@ -832,6 +832,16 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
             // The sink may defer dispatch (local spool commit of the start). The
             // no-op sink has nothing to wait for or record.
             if sh.sink.wants_observations() {
+                // Would-deny (control-plane.md 6.1a): judged on the name just
+                // parsed from this body (only a `tools/call` has one) and the
+                // credential's principal, from the table that routed the call.
+                // It only labels the start.
+                let would_deny = match (&info.tool, route.policy()) {
+                    (ToolField::Name(name), Some(policy)) => policy
+                        .would_deny(name.as_str(), principal.id.as_str())
+                        .cloned(),
+                    _ => None,
+                };
                 let started = RequestStarted {
                     call: call.clone(),
                     method: info.method,
@@ -844,7 +854,7 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
                     task_augmented: info.task_augmented,
                     request_bytes: request_body.len() as u64,
                     received_at,
-                    would_deny: None,
+                    would_deny,
                 };
                 if sh.sink.request_started(&started).await == StartVerdict::Refuse {
                     c.abandon();

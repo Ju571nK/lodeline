@@ -8,12 +8,23 @@ use lodeline_proxy_api::policy::RoutePolicy;
 use lodeline_proxy_api::Id;
 
 /// One rule with exact-name sets. No pattern, no regular expression.
-#[allow(dead_code)]
 struct CompiledRule {
     rule_id: Id,
     tools: Option<HashSet<Box<str>>>,
     tools_except: Option<HashSet<Box<str>>>,
     principals: Option<HashSet<Box<str>>>,
+}
+
+impl CompiledRule {
+    /// Present keys combine with AND; names compare byte for byte.
+    fn matches(&self, tool: &str, principal: &str) -> bool {
+        self.tools.as_ref().is_none_or(|t| t.contains(tool))
+            && self.tools_except.as_ref().is_none_or(|t| !t.contains(tool))
+            && self
+                .principals
+                .as_ref()
+                .is_none_or(|p| p.contains(principal))
+    }
 }
 
 /// The rules of one route, in config order.
@@ -55,8 +66,11 @@ impl CompiledPolicy {
     /// The `rule_id` of the first rule, in config order, that matches a
     /// `tools/call` of `tool` by `principal`. Hash lookups only: no I/O, no
     /// allocation.
-    pub fn would_deny(&self, _tool: &str, _principal: &str) -> Option<&Id> {
-        None
+    pub fn would_deny(&self, tool: &str, principal: &str) -> Option<&Id> {
+        self.rules
+            .iter()
+            .find(|r| r.matches(tool, principal))
+            .map(|r| &r.rule_id)
     }
 }
 
