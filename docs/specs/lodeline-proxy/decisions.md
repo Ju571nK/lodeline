@@ -262,3 +262,33 @@ Linux는 writeback 오류를 한 번만 보고하고 page를 clean으로 표시�
 Q9(뒤 항목의 순서)는 정하지 않았다. 순서를 기록하지 않는다.
 
 릴리스 자산(2026-11-30, 소유자 결정 Q8 A): 위 "proxy 패키징"의 `rm -f pkgs/lodeline-proxy*` 규칙은 이 결정으로 바뀐다. 릴리스는 Linux x86_64·aarch64(musl)의 rpm, deb, tar.gz를 싣고, `install.sh` 프로필과 macOS·Windows 자산은 없으며, 릴리스 노트는 실험적·observe 전용이라고 적는다. 서명 manifest는 두 musl 대상의 `lodeline-proxy`를 포함한다. 첫 태그는 소유자가 정한다. Q2의 vendor client 측정은 2026-11-30에 끝났다.
+
+## P2 슬라이스 1 결정 (2026-12-02)
+
+소유자가 P2 정책 설계(would-deny 먼저)의 권고를 모두 받아들였다. 이 절은 결정만 기록한다. 코드는 이 절에 없고 구현 PR은 따로 낸다. **슬라이스 1은 어떤 호출도 거절하거나 바꾸지 않는다.** 규칙에 맞는 호출은 그대로 전달되고, proxy는 그 호출이 거절됐을 것이라는 기록(would-deny)만 start 이벤트에 남긴다. 계약 문구는 [control-plane.md 6.1a](contracts/control-plane.md), [contracts/README.md](contracts/README.md) "감사 이벤트 초안", [ledger-and-query.md](contracts/ledger-and-query.md) L2·L3에 있다.
+
+| # | 항목 | 결정 |
+|---|---|---|
+| D1 | 규칙 위치 | A. route별 `policy`로 config 문서 안에 둔다. 같은 PUT, hash, revision, TTL, 원자 적용을 따른다. 별도 서명 묶음(C)과 proxy 전체 블록(B)은 쓰지 않는다 |
+| D2 | 판단 기록 | A. `invocation.started`의 선택 필드 `decision`으로 같은 내구 기록에 남긴다. 새 이벤트 종류(B)와 completed에 싣기(C)는 쓰지 않는다 |
+| D3 | 판단 값 | 닫힌 enum이고 값은 `would_deny` 하나다. 운영자가 정하는 `rule_id`는 route 안에서 유일하고 모든 viewer에게 보인다. 맞는 규칙이 여럿이면 config 순서의 첫 규칙을 기록한다 |
+| D4 | match 어휘 | A. 정확한 tool 이름(`tools`), `tools_except`, `principals`와 method `tools/call`만. prefix glob(B)과 인자 매칭(C)은 쓰지 않는다(인자는 저장하지 않는 계약과 부딪친다) |
+| D5 | enforce 단위 | A. 규칙별 `enforcement`만 둔다. `Mode`는 `observe`로 남는다. 슬라이스 1에서 `enforcement`의 유일한 값은 `would_deny`다 |
+| D6 | ledger 저장 | A. 형식 있는 열 `decision_kind`, `decision_rule`과 색인, ledger schema version 3에서 4로 |
+| D7 | 배포 순서 | A. 문서로만 정한다: 서버, proxy, 그 다음 규칙. 닫힌 config와 이벤트라서 순서가 어긋나면 옛 proxy는 config를 거절해 TTL 뒤 전달이 멈추고 옛 서버는 이벤트를 거절한다. status `capabilities`로 서버가 PUT을 막는 안(B)은 뒤따르는 항목이다 |
+| D9 | PUT 감사 | A. config PUT 감사에 route별 `rule_id`와 `enforcement`를 기록한다. `match` 내용은 기록하지 않는다 |
+
+새 wire와 schema 항목 W1 `routes[].policy`(없으면 생략해 기존 config hash는 그대로), W2 닫힌 `match`와 route당 규칙 상한, W3 start의 `decision`, W4 ledger 열, W5 조회 필드 `decision`과 필터 `decision_rule`, `has_decision`, W6 PUT 감사 기록, W7 콘솔 표시를 소유자가 승인했다. 그 밖의 필드, reason, enum 값, 열은 승인하지 않았다. route당 규칙 상한은 64를 제안하지만 아직 정하지 않았고 측정하지 않았다.
+
+슬라이스 2(규칙별 enforce)는 지금 기록하고 나중에 적용한다. 슬라이스 1의 관찰 기간 뒤 소유자가 데이터를 보고 시작한다.
+
+| # | 항목 | 결정 |
+|---|---|---|
+| E1 | `Mode::Enforce` | 만들지 않는다 |
+| E2 | client에 보이는 거절 모양 | 실제 client(Claude Code, Codex, Cursor)로 거절 응답을 시험한 뒤에 정한다. 그 시험이 먼저다 |
+| E3 | audit spool이 가득 찼을 때 | enforce 규칙에 맞는 호출은 거절하고 잃은 기록을 센다 |
+| E4 | enforce 승급 조건 | 구조 조건: 같은 `rule_id`와 같은 `match`가 저장된 revision에서 would-deny였을 때만 enforce를 허용하고, match가 바뀌면 처음부터 다시 센다. 규칙별 근거 보고서(횟수, actor, 기간)는 참고용이다. 시간이나 횟수의 강제 기준은 지금 정하지 않는다 |
+| E5 | 새 reason | `policy_denied` 하나 |
+| E6 | `tools/list` | enforce가 있어도 `tools/list` 응답을 거르지 않는다 |
+
+단계: 슬라이스 1은 S1 계약과 문서(이 변경), S2 proxy-api DTO·schema·golden·hash 안정성, S3 proxy의 규칙 compile·평가·기록과 차분 시험, S4 서버 ingest·ledger v4·조회·PUT 감사·e2e(S3와 병렬), S5 콘솔(W7), S6 안내 문서·배포 순서·우회 경계·loadgen 수치. 슬라이스 2는 관찰 기간, S7 실제 client 거절 시험(E2), S8 enforce 계약(E1·E2·E5), S9 proxy의 enforce와 장애 시험, S10 승급 조건과 근거 보고서(E4), S11 검토·검증·지원 표·릴리스 노트 순서다. 뒤 항목(인자 속 URL host·IP, tool 정의 hash 고정, rate limit, 형식 있는 비밀)은 각각 계약과 승인을 따로 받는다.

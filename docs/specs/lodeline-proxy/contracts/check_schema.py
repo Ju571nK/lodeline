@@ -179,6 +179,36 @@ accept("owner recorded", example, ("payload", "actor", "credential_owner_id"), "
 accept("kind unknown", example, ("payload", "actor", "actor_kind"), "unknown")
 accept("mtls", example, ("payload", "actor", "authentication_method"), "mtls")
 
+# P2 slice 1 (W3): optional would-deny decision on invocation.started only. No tool
+# name or argument, one enum value, tools/call only.
+would_deny = {"kind": "would_deny", "rule_id": "block-delete.1"}
+accept("would_deny decision", example, ("payload", "decision"), would_deny)
+for label, value in [
+    ("decision kind denied", {"kind": "denied", "rule_id": "block-delete.1"}),
+    ("decision kind allow", {"kind": "allow", "rule_id": "block-delete.1"}),
+    ("decision without rule_id", {"kind": "would_deny"}),
+    ("decision without kind", {"rule_id": "block-delete.1"}),
+    ("decision rule_id with space", {"kind": "would_deny", "rule_id": "block delete"}),
+    ("decision rule_id empty", {"kind": "would_deny", "rule_id": ""}),
+    ("decision tool name", dict(would_deny, tool_name="canary-secret")),
+    ("decision arguments", dict(would_deny, arguments={"token": "canary"})),
+    ("decision reason", dict(would_deny, reason="canary-secret")),
+    ("decision null", None),
+    ("decision empty object", {}),
+]:
+    reject(label, example, ("payload", "decision"), value)
+reject("decision on completion", completion, ("payload", "decision"), would_deny)
+reject("decision on cancel", cancel, ("payload", "decision"), would_deny)
+for method in ("initialize", "ping", "tools/list", "unknown"):
+    off_method = variant(example)
+    off_method["payload"]["method"] = method
+    del off_method["payload"]["tool"]
+    if method == "initialize":
+        off_method["payload"]["protocol_version"] = "unknown"
+    positive.append((f"{method} start without decision", copy.deepcopy(off_method)))
+    off_method["payload"]["decision"] = would_deny
+    negative.append((f"decision on {method} start", off_method))
+
 # N9: three tool states. metadata_unavailable is forwarded; unavailable/malformed
 # is pre-dispatch rejection. `unresolved` is withdrawn.
 example_ref = example["payload"]["tool"]["metadata_ref"]
@@ -1215,7 +1245,7 @@ def project(events, superseded=False, limit=256):
         "tool": start.get("tool") if start else None,
         "epoch_superseded": lifecycle == "started" and superseded,
         "flags": sorted(flags),
-        "decision": None,
+        "decision": start.get("decision") if start else None,
     }
 
 
@@ -1298,6 +1328,23 @@ pcase("duplicate start flagged, headline kept",
       and project([inv_start, dup_start, inv_comp])["flags"] == ["duplicate_start"])
 pcase("two completions differ", project([inv_start, inv_comp, second_comp])["lifecycle"]
       == "integrity_conflict")
+deny_start = variant(example)
+deny_start["payload"]["decision"] = would_deny
+other_deny_start = variant(deny_start)
+other_deny_start["payload"]["decision"] = {"kind": "would_deny", "rule_id": "other-rule"}
+pcase("decision is null without a decision on the start",
+      project([inv_start, inv_comp])["decision"] is None)
+pcase("would_deny decision comes from the start in every arrival order and keeps the outcome",
+      all(project(list(o))["decision"] == would_deny
+          and project(list(o))["lifecycle"] == "completed"
+          and project(list(o))["outcome"] == "success"
+          for o in itertools.permutations([deny_start, inv_comp])))
+pcase("completion alone has no decision",
+      project([inv_comp])["decision"] is None)
+pcase("two starts with different decisions conflict",
+      all(project(list(o))["lifecycle"] == "integrity_conflict"
+          and "start_binding_conflict" in project(list(o))["flags"]
+          for o in itertools.permutations([deny_start, other_deny_start])))
 dup_comp = variant(completion)
 pcase("two equal completions flagged",
       project([inv_start, inv_comp, dup_comp])["flags"] == ["duplicate_completion"]

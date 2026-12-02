@@ -275,7 +275,8 @@ ProxyConfig {
   routes: [ { route_id, upstream_id, upstream_url,
               upstream_protocol: "2025-11-25",
               credential_ref, credential_scope_id,   # scope id server-assigned
-              allow_private_destination?, limits? } ],
+              allow_private_destination?, limits?,
+              policy? } ],                          # P2 slice 1, section 6.1a
   principals: [ { principal_id, actor_kind?, credential_owner_id?,
                   verifiers: [ {key_id, verifier, not_after?} ],
                   routes: [route_id] } ]
@@ -295,6 +296,29 @@ The signed `proxy.config_put` audit record for an accepted config records each r
 Config responses omit `allow_private_destination` when it is `false`. This preserves the wire format and hash of configs that use the default. An older proxy rejects a config containing `true` and keeps its last config until the TTL expires. Upgrade the proxy before setting `true`.
 M-6: `upstream_url` **must not carry userinfo or a secret-bearing query or fragment**. PUT rejects (422) a URL with `user:pass@`, a query string, or a fragment. Credentials only travel via `credential_ref`. Read DTOs for manager (`GET /v1/proxies/{id}`) expose only scheme, host and path of an upstream, never a query (PX-009, AC-05).
 **Known limit:** rejecting the query is a rule on the URL string, not a secret detector. A secret embedded in a **path** segment, or in the host (a per-tenant subdomain), still passes and would be visible in read DTOs and config GET. Operators must keep secrets in `credential_ref`. This is stated rather than hidden.
+
+### 6.1a Route policy: would-deny rules (P2 slice 1, owner decisions 2026-12-02)
+
+Decided in [decisions.md](../decisions.md) "P2 slice 1 결정 (2026-12-02)" (D1 to D7, D9; wire items W1, W2, W6). **Slice 1 never refuses, delays or changes a call.** A rule only makes the proxy record that the call would have been denied. `mode` stays `"observe"`, and a rule whose `enforcement` is anything but `"would_deny"` is invalid. Nothing in this section is implemented yet.
+
+```text
+policy: { rules: [ { rule_id, effect: "deny", enforcement: "would_deny", match } ] }
+match:  { methods?: ["tools/call"], tools?: [string], tools_except?: [string], principals?: [principal_id] }
+```
+
+| Rule | Detail |
+|---|---|
+| Placement (D1 A) | `policy` is an optional field of a route in the config document, so it travels with the same PUT, hash, revision, TTL and atomic apply as the rest of the config (6.2). There is no separate rules document and no new trust path. |
+| Omitted when absent (W1) | A route without rules has no `policy` key in the PUT, in GET responses and in the hash input, so the wire format and hash of every existing config stay the same. `policy` with an empty `rules` list is invalid; remove the key instead. |
+| `rule_id` | Chosen by the operator. It uses the existing `id` shape (`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`) and is unique within its route. The same `rule_id` may appear on two routes. It is visible to every viewer with `proxy.read` and to the audit record, so it must not carry a secret. |
+| `effect`, `enforcement` | Exactly `"deny"` and exactly `"would_deny"`. No other value exists in slice 1. |
+| `match` (W2, D4 A) | A closed object with these keys only: `methods` (optional; when present exactly `["tools/call"]`; omitted means `tools/call`), `tools` (non-empty list of exact tool names), `tools_except` (non-empty list of exact tool names), `principals` (optional, non-empty list of `principal_id` values of this config that the route allows). At least one of `tools` and `tools_except` is required. The present keys combine with AND. `tools` matches a name in the list; `tools_except` matches any name not in the list. An unknown key, a glob, a regular expression and any argument or result matcher are invalid. |
+| Matching input | The tool name the proxy parsed from the call (hidden tools included) and the server-issued `principal_id` of the authenticated credential. Names compare byte for byte. No arguments are read for matching in slice 1. |
+| Order | Any matching rule is a match. The first matching rule in config order supplies the `rule_id` that the start event records (event contract, `decision`). Order never changes whether a call is matched. |
+| Maximum rules per route | **Proposal, not yet decided:** 64 rules per route. More is invalid. The number is a guess to be confirmed by the owner and measured with a load test before any speed claim (nothing has been measured). |
+| Validation | The server checks every rule on PUT (422 `invalid`, fixed message, nothing echoed) and the proxy checks again at apply (6.2). One invalid rule, a duplicate `rule_id` within a route, an unknown key or a principal that is not in the config rejects the **whole** config. The proxy then keeps its previous config and reports `validation_failed`. Compiled rules are built at apply, so a call does no parsing and no I/O for policy. |
+| Audit (W6, D9 A) | The signed `proxy.config_put` record for an accepted config adds, for each route that has a policy, the route ID and the list of `{rule_id, enforcement}`. It does not record `match` contents. A route without a policy adds nothing. |
+| Upgrade order (D7 A) | Upgrade the **server first** (it must accept `policy` on PUT and the `decision` field on ingest), then every proxy, and only then add rules. This is documentation only in slice 1. An older proxy rejects a config with `policy` as an unknown field and keeps its last config until the TTL expires, which stops forwarding. An older server rejects a start event with `decision` as invalid. A status `capabilities` check that refuses the PUT until all proxies report support is a follow-up, not part of slice 1. |
 
 ### 6.2 Revisions and apply
 
