@@ -213,6 +213,27 @@
                   }
                 ],
                 "description": "identified: proxy-local keyed reference from the last complete inventory (README D-05 section). metadata_unavailable: the call is forwarded in P1 observe mode but no reference exists. unavailable/malformed: rejected before dispatch. Never a raw tool name, client-supplied ID or unkeyed name hash."
+              },
+              "decision": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "P2 slice 1 (decisions.md 2026-12-02, W3): the first would-deny rule that matched this call, in config order. Recorded only; the call is forwarded and answered as without the rule. Absent when no rule matched or the route has no policy. Never a tool name, argument or rule text.",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "would_deny"
+                    ],
+                    "description": "Closed enum with one value in slice 1. A value added later is a contract update with its own review."
+                  },
+                  "rule_id": {
+                    "$ref": "#/$defs/id",
+                    "description": "Operator-chosen rule_id from the applied config revision, unique per route."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "rule_id"
+                ]
               }
             },
             "required": [
@@ -224,6 +245,20 @@
               "actor"
             ],
             "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "decision"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "method": {
+                      "const": "tools/call"
+                    }
+                  }
+                }
+              },
               {
                 "if": {
                   "properties": {

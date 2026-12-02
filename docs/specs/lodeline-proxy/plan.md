@@ -57,6 +57,19 @@ unsupported/approval-unavailable로 기록한다. allow로 대체하지 않는�
 - observe 모드의 opt-in fail-open(Q3의 B 선택지)은 P2와 함께 계획하며 첫 릴리스에 없다. 그때까지 observe는 fail closed다.
 - 뒤 항목의 순서(Q9)는 정하지 않았다.
 
+### P2 슬라이스 1: would-deny만 (2026-12-02 소유자 결정, [decisions.md](decisions.md) "P2 슬라이스 1 결정")
+
+슬라이스 1은 호출을 거절하거나 바꾸지 않는다. 규칙에 맞는 호출을 그대로 전달하고 start 이벤트에 `decision: would_deny`만 남긴다. T-20·T-21·T-22는 아직 열려 있다. 아래 행은 그 일부를 나눈 것이다.
+
+- [x] S1: 계약과 문서(이 변경). config `policy`, start `decision`, ledger v4 열, 조회 필드와 필터, PUT 감사 문구와 schema 예.
+- [ ] S2: proxy-api DTO, schema, golden, 기존 config hash 불변 시험.
+- [ ] S3: proxy의 규칙 compile·평가·기록과 would-deny 전후 바이트 동일 차분 시험(S4와 병렬).
+- [ ] S4: 서버 ingest, ledger v4, 조회, PUT 감사, e2e(S3와 병렬).
+- [ ] S5: 콘솔 표시(배지, 상세 줄, 필터). 읽기 전용이다.
+- [ ] S6: 안내 문서, 배포 순서(서버, proxy, 규칙), 우회 경계, loadgen A/B 수치(측정 전에는 속도를 주장하지 않는다).
+
+슬라이스 2(규칙별 enforce, 옵트인)의 순서: 관찰 기간(소유자가 데이터를 본다) → S7 실제 client 거절 시험(E2) → S8 enforce 계약 → S9 proxy의 enforce와 장애 시험 → S10 승급 조건과 근거 보고서(E4) → S11 검토·검증·지원 표·릴리스 노트. 모두 미착수다.
+
 ## P3 — 인간 승인과 확장
 
 - [ ] T-30: D-06/07 확정, 승인 지문·상태 전이·RBAC·step-up 계약.

@@ -139,9 +139,15 @@ the wall clock. On-wire timestamps stay wall clock.
 
 The record key is `(proxy_id, invocation_id)`. Inputs are the accepted
 `invocation.started`, `invocation.cancel_requested` and `invocation.completed`
-events for that key, each identified by `event_id`. P1 has no decision event, so
-`decision` is a reserved field that is always `null` (a decision event is a new
-contract; PX-017 is P2).
+events for that key, each identified by `event_id`. P1 had no decision, so
+`decision` was reserved and always `null`. P2 slice 1 (decided 2026-12-02) gives it a
+meaning, with no new event: `decision` is the optional `decision` of the accepted
+start (`{kind: "would_deny", rule_id}`, README "감사 이벤트 초안") and `null` when the
+start has none or no start was observed. It records what a rule would have done.
+**Slice 1 never refuses or changes a call**, so `decision` never changes
+`outcome`, `delivery_state` or `reason`. Two starts that differ in `decision` differ in
+content (P-2). `decision` is not a verdict, and a start without it does not prove that
+no rule existed.
 
 ### Properties **[DC]**
 
@@ -172,7 +178,7 @@ contract; PX-017 is P2).
 | `method`, `protocol_version`, `upstream_id`, `route_revision`, `actor`, `tool` | from the start, else `null` |
 | `tool` | `{status:identified, metadata_ref}` or `{status:metadata_unavailable, reason}` or `{status:unavailable, reason}`; never a name (PX-010) |
 | `cancel_observed` | true if any `cancel_requested` event exists |
-| `decision` | reserved, `null` |
+| `decision` | `{kind, rule_id}` copied from the start (`kind` is `would_deny` in slice 1), else `null`. Never a tool name or argument |
 | `started_at`, `completed_at` | proxy `occurred_at` of the start/completion; proxy clock, unverified |
 | `first_received_at`, `last_received_at` | min/max server `received_at` over constituent events |
 | `start_epoch_id` | the start's `epoch_id`, else `null` |
@@ -192,6 +198,15 @@ contract; PX-017 is P2).
 
 `flags` (fixed codes, no values): `duplicate_start`, `duplicate_completion`,
 `start_binding_conflict`, `completion_contradicts_start`, `event_limit`.
+
+### Decision columns (P2 slice 1, W4)
+
+The server ledger schema version goes from 3 to 4. The invocation projection gains two
+nullable text columns, `decision_kind` and `decision_rule`, set together from the start's
+`decision` or both `null`, and an index on `decision_rule` that holds only rows where it is
+not `null`. The migration only adds the columns and the index; a row projected before it has
+both `null`. Whether such a row is filled by re-projecting its stored start event is
+**[OPEN]** for the S4 step. No other column changes.
 
 ### Rules
 
@@ -328,8 +343,17 @@ and `audit_gaps_total` are the gap view (decided 2026-10-17, S5).
 ### GET /v1/proxy-invocations
 
 Filters (all optional, combined with AND): `proxy_id`, `upstream_id`, `actor_id`,
-`method`, `outcome`, `lifecycle`, `tool_ref` (a `metadata_ref`), `from`, `to`,
-`time_basis`.
+`method`, `outcome`, `lifecycle`, `tool_ref` (a `metadata_ref`), `decision_rule`,
+`has_decision`, `from`, `to`, `time_basis`.
+
+- `decision_rule` (P2 slice 1, W5) is an exact `rule_id` (the `id` shape; any other
+  value is 422 `invalid_filter`). It matches records whose `decision.rule_id` equals it.
+  A `rule_id` is unique only within one route, so combine it with `proxy_id` and
+  `upstream_id` to name one rule. `has_decision` is `true` or `false` (any other value is
+  422 `invalid_filter`): `true` matches records with a `decision`, `false` records
+  whose `decision` is `null`. `decision_rule` with `has_decision=false` is valid and
+  matches nothing. Both are part of the cursor `filter_hash`. A record is "would be
+  denied" for these filters, never "denied": the call was forwarded as usual.
 
 - `outcome` is one of the six completion outcomes. It matches only
   `lifecycle=completed` records. It never matches a record whose `outcome` is `null`
@@ -347,7 +371,7 @@ is total, so no extra tie-breaker is needed. The cursor carries `created_seq`.
 Where a future listing joins several sources, `(proxy_id, invocation_id)` is the
 tie-breaker, included in the cursor.
 
-`InvocationSummary` = the L2 fields except `event_count`, with `actor` as
+`InvocationSummary` = the L2 fields except `event_count` (so it carries `decision`, W5), with `actor` as
 `{actor_id, actor_kind, authentication_method, evidence_source, credential_owner_id?}`.
 `credential_owner_id` is a permission owner, not an executor (README N3); manager
 must label it so.

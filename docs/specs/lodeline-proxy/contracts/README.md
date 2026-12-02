@@ -74,6 +74,14 @@ P1 invocation started/completed와 nonterminal cancel_requested 관찰만 정의
 - producer는 정확한 schema를 지킨다. 새 버전은 consumer 지원 확인 후 보낸다.
   알 수 없는 schema_version/event_type은 수집에서 명시적으로 거절하고 producer가 spool을 유지한다.
 - 완료 이벤트가 먼저 수신되거나 시작만 남은 상태를 index가 표현할 수 있어야 한다.
+- **would-deny 기록(P2 슬라이스 1, 소유자 결정 2026-12-02, W3).** `invocation.started` payload에만 선택 필드
+  `decision: {kind: "would_deny", rule_id}`가 올 수 있다. `kind`는 값이 하나뿐인 닫힌 enum이고 `rule_id`는 적용된 config의
+  규칙 id이며([control-plane.md 6.1a](control-plane.md)) 첫 번째로 맞은 규칙 하나만 적는다. tool 이름, 인자, 규칙 본문은 싣지 않는다.
+  맞는 규칙이 없거나 route에 policy가 없으면 필드는 없다. method가 `tools/call`일 때만 허용한다. `invocation.completed`와
+  `invocation.cancel_requested`에는 없다. **슬라이스 1은 호출을 거절하거나 바꾸지 않는다.** 이 필드가 있어도 호출은 그대로 전달되고
+  completion은 이 필드가 없을 때와 같다. 새 completion reason도 `denied` 사용도 없다. 아래 `denied`는 지금처럼 enforce를 뜻하지 않는다.
+  schema는 [proxy-event.schema.json](proxy-event.schema.json), 검사는 [check_schema.py](check_schema.py)(긍정 예 1건과 거절 예: 다른 kind, 빠진 필드,
+  추가 필드, null, 빈 객체, completion·cancel payload, `tools/call`이 아닌 start). 구현은 아직 없다.
 
 ## P1 API 후보와 권한
 
@@ -283,8 +291,8 @@ API 인증·저장·전달, producer 정규화, registry 동기화/권한, 실�
 python3 -m venv <scratch>/venv
 <scratch>/venv/bin/pip install -r docs/specs/lodeline-proxy/contracts/requirements-check.txt
 <scratch>/venv/bin/python -I -B docs/specs/lodeline-proxy/contracts/check_schema.py
-PASS: schema, 53 positive cases, 271 rejected cases, 4 JSON-token integer rejections, 10 dedup-model cases, 4 batch-error-model cases, 4 registry-model cases, 12 integrity/requestId/startup-model cases, 5 ref-derivation-model cases (jsonschema 4.26.0, rfc3339-validator 0.1.4, date-time and uuid format checking active)
-PASS W2 (D-03/D-05 candidates): registry/inventory 23 positive and 77 rejected cases, status 22 positive and 57 rejected cases, 9 retention-model cases, 22 projection-model cases, 9 cross-event-validation-model cases, 13 cursor-model cases, 20 inventory/marker-model cases, 4 counter-model cases, 22 status-upsert/gap-model cases
+PASS: schema, 58 positive cases, 288 rejected cases, 4 JSON-token integer rejections, 10 dedup-model cases, 4 batch-error-model cases, 4 registry-model cases, 12 integrity/requestId/startup-model cases, 5 ref-derivation-model cases (jsonschema 4.26.0, rfc3339-validator 0.1.4, date-time and uuid format checking active)
+PASS W2 (D-03/D-05 candidates): registry/inventory 23 positive and 77 rejected cases, status 25 positive and 61 rejected cases, 8 retention-model cases, 28 projection-model cases, 9 cross-event-validation-model cases, 13 cursor-model cases, 20 inventory/marker-model cases, 4 counter-model cases, 22 status-upsert/gap-model cases
 ```
 
 ## R1–R3 scoped revision — 2026-09-27
@@ -398,7 +406,7 @@ Success/tool_error requires an observed upstream result, hence `sent`.
 `unknown/not_sent` is only an unknown local final result with established absence
 of dispatch, never an insinuation of possible upstream execution. Cross-event
 validation additionally restricts unavailable-tool starts as described above.
-`denied` describes a pre-dispatch rejection and does not enable P2 policy behavior.
+`denied` describes a pre-dispatch rejection and does not enable P2 policy behavior. P2 slice 1 (2026-12-02) records a would-deny `decision` on the start event and still emits no `denied` completion for it: no call is refused or changed.
 
 `duration_ms` measures monotonic elapsed time from request acceptance to the
 proxy's terminal observation, including local queue/spool wait. `response_bytes`
