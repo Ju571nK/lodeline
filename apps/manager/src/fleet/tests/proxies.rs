@@ -211,6 +211,9 @@ fn events(proxy: &str, first_id: u32, payloads: Vec<(&str, Value)>) -> Vec<Proxy
         .collect()
 }
 
+const WOULD_DENY_INVOCATION: u32 = 3;
+const WOULD_DENY_RULE: &str = "no-file-writes";
+
 /// px-a's invocations: 1 started, 2 to 7 completed with each outcome, 8 a completion without its
 /// start, 9 a cancel without a start, 10 a success that contradicts its malformed start, and 11
 /// a ping with 32 cancels, more events than a detail lists.
@@ -227,7 +230,11 @@ fn seed_invocations(ctx: &ProxyContext) {
         ("denied", "not_sent"),
     ];
     for (inv, (outcome, delivery)) in (2..).zip(outcomes) {
-        a.push(started(inv, "tools/call", Some(ident.clone())));
+        let mut start = started(inv, "tools/call", Some(ident.clone()));
+        if inv == WOULD_DENY_INVOCATION {
+            start.1["decision"] = json!({"kind": "would_deny", "rule_id": WOULD_DENY_RULE});
+        }
+        a.push(start);
         a.push(completed(inv, outcome, delivery));
     }
     a.push(completed(8, "success", "sent"));
@@ -462,12 +469,6 @@ fn without_unread(mut v: Value, detail: bool) -> Value {
     v
 }
 
-/// An invocation body without the reserved `decision`, which the console does not read.
-fn without_decision(mut v: Value) -> Value {
-    v.as_object_mut().unwrap().remove("decision");
-    v
-}
-
 fn invocations(cursor: &str, limit: i64, proxy_id: &str, lifecycle: &str) -> Request {
     Request::Invocations(InvocationsParams {
         cursor: cursor.into(),
@@ -597,12 +598,69 @@ async fn the_http_client_reads_the_invocation_routes_of_a_real_server() {
     else {
         panic!("not an invocation page")
     };
-    let mut want: Value = serde_json::from_slice(&body).unwrap();
-    for item in want["items"].as_array_mut().unwrap() {
-        *item = without_decision(item.take());
-    }
+    let want: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(serde_json::to_value(page).unwrap(), want);
     assert_eq!(page.next_cursor, None);
+    let decided: Vec<_> = page
+        .items
+        .iter()
+        .filter_map(|i| i.decision.as_ref().map(|d| (i.invocation_id.clone(), d)))
+        .collect();
+    assert_eq!(decided.len(), 1, "only the seeded start has a decision");
+    assert_eq!(decided[0].0, uuid(WOULD_DENY_INVOCATION));
+    assert_eq!(decided[0].1.kind, DecisionKind::WouldDeny);
+    assert_eq!(decided[0].1.rule_id, WOULD_DENY_RULE);
+    for (query, params, count) in [
+        (
+            "has_decision=true",
+            InvocationsParams {
+                has_decision: "true".into(),
+                ..Default::default()
+            },
+            1,
+        ),
+        (
+            "has_decision=false",
+            InvocationsParams {
+                has_decision: "false".into(),
+                ..Default::default()
+            },
+            page.items.len() - 1,
+        ),
+        (
+            "decision_rule=no-file-writes",
+            InvocationsParams {
+                decision_rule: WOULD_DENY_RULE.into(),
+                ..Default::default()
+            },
+            1,
+        ),
+        (
+            "decision_rule=other-rule",
+            InvocationsParams {
+                decision_rule: "other-rule".into(),
+                ..Default::default()
+            },
+            0,
+        ),
+    ] {
+        let (status, body) = raw(&url, &format!("/v1/proxy-invocations?{query}")).await;
+        assert_eq!(status, 200, "{query}");
+        let reply = client.get(Request::Invocations(params)).await.unwrap();
+        let want: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(serde_json::to_value(&*reply).unwrap(), want, "{query}");
+        let Response::Invocations(filtered) = &*reply else {
+            panic!("not an invocation page")
+        };
+        assert_eq!(filtered.items.len(), count, "{query}");
+    }
+    let bad = client
+        .get(Request::Invocations(InvocationsParams {
+            has_decision: "maybe".into(),
+            ..Default::default()
+        }))
+        .await;
+    assert_eq!(bad.unwrap_err(), FleetError::InvalidFilter);
     assert!(
         page.items.iter().all(|i| i.proxy_id != "px-b"),
         "px-b is outside the read scope"
@@ -637,7 +695,7 @@ async fn the_http_client_reads_the_invocation_routes_of_a_real_server() {
             .get(Request::InvocationById(id.clone()))
             .await
             .unwrap();
-        let want = without_decision(serde_json::from_slice(&body).unwrap());
+        let want: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(serde_json::to_value(&*reply).unwrap(), want, "{id}");
     }
     let detail = |n| {

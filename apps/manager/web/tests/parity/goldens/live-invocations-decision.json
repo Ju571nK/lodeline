@@ -1,0 +1,97 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/fleet/proxy-invocations?has_decision=true",
+    "server": "live"
+  },
+  "status": 200,
+  "headers": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+    "content-type": "application/json",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+  },
+  "cookies": [],
+  "body": {
+    "items": [
+      {
+        "actor": null,
+        "cancel_observed": false,
+        "completed_at": null,
+        "decision": {
+          "kind": "would_deny",
+          "rule_id": "no-file-writes"
+        },
+        "delivery_state": null,
+        "duration_ms": null,
+        "epoch_superseded": false,
+        "first_received_at": "2026-01-02T03:04:05Z",
+        "flags": [],
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "last_received_at": "2026-01-02T03:04:05Z",
+        "lifecycle": "started",
+        "method": "tools/call",
+        "outcome": null,
+        "protocol_version": "2025-11-25",
+        "proxy_id": "px-a",
+        "reason": null,
+        "reported_delivery_state": null,
+        "reported_outcome": null,
+        "reported_reason": null,
+        "response_bytes": null,
+        "route_revision": 1,
+        "start_epoch_id": null,
+        "started_at": "2026-01-02T03:04:05Z",
+        "tool": null,
+        "upstream_id": "up1"
+      },
+      {
+        "actor": null,
+        "cancel_observed": false,
+        "completed_at": null,
+        "decision": {
+          "kind": "unknown",
+          "rule_id": "no-file-writes"
+        },
+        "delivery_state": null,
+        "duration_ms": null,
+        "epoch_superseded": false,
+        "first_received_at": "2026-01-02T03:04:05Z",
+        "flags": [],
+        "invocation_id": "00000000-0000-4000-8000-000000000002",
+        "last_received_at": "2026-01-02T03:04:05Z",
+        "lifecycle": "started",
+        "method": "tools/call",
+        "outcome": null,
+        "protocol_version": "2025-11-25",
+        "proxy_id": "px-a",
+        "reason": null,
+        "reported_delivery_state": null,
+        "reported_outcome": null,
+        "reported_reason": null,
+        "response_bytes": null,
+        "route_revision": 1,
+        "start_epoch_id": null,
+        "started_at": "2026-01-02T03:04:05Z",
+        "tool": null,
+        "upstream_id": "up1"
+      }
+    ],
+    "next_cursor": null
+  },
+  "upstream": [
+    {
+      "method": "GET",
+      "path": "/v1/proxy-invocations",
+      "query": [
+        [
+          "has_decision",
+          "true"
+        ]
+      ],
+      "authorization": "Bearer parity-read-d2931eaa245b0ba9",
+      "accept": "application/json"
+    }
+  ]
+}

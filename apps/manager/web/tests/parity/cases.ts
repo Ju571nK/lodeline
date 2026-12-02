@@ -1223,6 +1223,27 @@ export const CASES: Case[] = [
     path: '/api/v1/fleet/proxy-invocations?lifecycle=completion_without_start',
   },
   {
+    name: 'fleet-invocations-would-deny',
+    route: 'GET /api/v1/fleet/proxy-invocations',
+    outcome: 'ok',
+    method: 'GET',
+    path: '/api/v1/fleet/proxy-invocations?has_decision=true',
+  },
+  {
+    name: 'fleet-invocations-decision-rule',
+    route: 'GET /api/v1/fleet/proxy-invocations',
+    outcome: 'ok',
+    method: 'GET',
+    path: '/api/v1/fleet/proxy-invocations?decision_rule=no-file-writes&limit=1',
+  },
+  {
+    name: 'fleet-invocations-bad-has-decision',
+    route: 'GET /api/v1/fleet/proxy-invocations',
+    outcome: 'error',
+    method: 'GET',
+    path: '/api/v1/fleet/proxy-invocations?has_decision=yes',
+  },
+  {
     name: 'fleet-invocations-bad-limit',
     route: 'GET /api/v1/fleet/proxy-invocations',
     outcome: 'error',
@@ -2031,7 +2052,8 @@ export const CASES: Case[] = [
     'GET /api/v1/fleet/proxy-invocations',
     '/api/v1/fleet/proxy-invocations?proxy_id=px-a&upstream_id=up1&actor_id=actor-1' +
       '&method=tools%2Fcall&outcome=success&lifecycle=completed' +
-      '&tool_ref=00000000-0000-8000-8000-000000000001&from=2026-01-01T00:00:00Z' +
+      '&tool_ref=00000000-0000-8000-8000-000000000001&decision_rule=no-file-writes&has_decision=true' +
+      '&from=2026-01-01T00:00:00Z' +
       `&to=2026-01-03T00:00:00Z&time_basis=occurred&limit=1&cursor=${INVOCATION_CURSOR}`,
     {
       status: 200,
@@ -2068,6 +2090,48 @@ export const CASES: Case[] = [
           },
         ],
         next_cursor: INVOCATION_CURSOR,
+      },
+    },
+    'ok',
+  ),
+  // The decision comes through as a typed object. A kind this build does not know stays visible
+  // as `unknown` with its rule id, and is never dropped.
+  upstream(
+    'live-invocations-decision',
+    'GET /api/v1/fleet/proxy-invocations',
+    '/api/v1/fleet/proxy-invocations?has_decision=true',
+    {
+      status: 200,
+      json: {
+        items: ['would_deny', 'hard_deny'].map((kind, i) => ({
+          invocation_id: `00000000-0000-4000-8000-00000000000${i + 1}`,
+          proxy_id: 'px-a',
+          lifecycle: 'started',
+          outcome: null,
+          delivery_state: null,
+          reason: null,
+          reported_outcome: null,
+          reported_delivery_state: null,
+          reported_reason: null,
+          duration_ms: null,
+          response_bytes: null,
+          method: 'tools/call',
+          protocol_version: '2025-11-25',
+          upstream_id: 'up1',
+          route_revision: 1,
+          actor: null,
+          tool: null,
+          cancel_observed: false,
+          decision: { kind, rule_id: 'no-file-writes' },
+          started_at: LIVE_TS,
+          completed_at: null,
+          first_received_at: LIVE_TS,
+          last_received_at: LIVE_TS,
+          start_epoch_id: null,
+          epoch_superseded: false,
+          flags: [],
+        })),
+        next_cursor: null,
       },
     },
     'ok',

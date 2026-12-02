@@ -234,7 +234,8 @@ impl Mock {
                 "cancel_without_start",
                 "integrity_conflict",
             ],
-        ) || !known(&p.time_basis, &["received", "occurred"])
+        ) || !known(&p.has_decision, &["true", "false"])
+            || !known(&p.time_basis, &["received", "occurred"])
             || p.limit > 500
         {
             return Err(FleetError::InvalidFilter);
@@ -264,6 +265,12 @@ impl Mock {
                         &p.tool_ref,
                         i.tool.as_ref().and_then(|t| t.metadata_ref.as_deref()),
                     )
+                    && is(
+                        &p.decision_rule,
+                        i.decision.as_ref().map(|d| d.rule_id.as_str()),
+                    )
+                    && (p.has_decision.is_empty()
+                        || (p.has_decision == "true") == i.decision.is_some())
                     && from.is_none_or(|f| at.is_some_and(|t| t >= f))
                     && to.is_none_or(|e| at.is_some_and(|t| t < e))
             })
@@ -635,6 +642,7 @@ fn page<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fleet::DecisionKind;
 
     #[test]
     fn fixtures_load_with_go_ids_times_and_addresses() {
@@ -894,6 +902,46 @@ mod tests {
         assert_eq!(
             list(InvocationsParams {
                 lifecycle: "asleep".into(),
+                ..Default::default()
+            }),
+            Err(FleetError::InvalidFilter)
+        );
+        let decided = list(InvocationsParams {
+            has_decision: "true".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(ids(&decided), ["403"]);
+        let rule = decided.items[0].decision.clone().unwrap();
+        assert_eq!(rule.kind, DecisionKind::WouldDeny);
+        assert_eq!(
+            ids(&list(InvocationsParams {
+                has_decision: "false".into(),
+                ..Default::default()
+            })
+            .unwrap()),
+            ["401", "402", "404", "405", "406", "409", "410", "408", "407"]
+        );
+        assert_eq!(
+            ids(&list(InvocationsParams {
+                decision_rule: rule.rule_id,
+                ..Default::default()
+            })
+            .unwrap()),
+            ["403"]
+        );
+        assert_eq!(
+            list(InvocationsParams {
+                decision_rule: "no-such-rule".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .items,
+            []
+        );
+        assert_eq!(
+            list(InvocationsParams {
+                has_decision: "yes".into(),
                 ..Default::default()
             }),
             Err(FleetError::InvalidFilter)

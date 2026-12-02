@@ -147,6 +147,15 @@ export interface Tool {
   reason?: string;
 }
 
+/**
+ * A would-deny decision recorded on a start. It records what a rule would have refused; the call
+ * was forwarded as usual. `unknown` is a kind a newer server added.
+ */
+export interface Decision {
+  kind: 'would_deny' | 'unknown';
+  rule_id: string;
+}
+
 export interface InvocationSummary {
   invocation_id: string;
   proxy_id: string;
@@ -168,6 +177,8 @@ export interface InvocationSummary {
   actor: Actor | null;
   tool: Tool | null;
   cancel_observed: boolean;
+  /** `null` when no rule matched, or when the server predates the field. */
+  decision: Decision | null;
   /** Proxy clock, unverified. */
   started_at: string | null;
   completed_at: string | null;
@@ -209,6 +220,10 @@ export interface InvocationsParams {
   method?: string;
   outcome?: Outcome;
   lifecycle?: Exclude<Lifecycle, 'unknown'>;
+  /** `true` lists invocations with a decision, `false` those without. */
+  hasDecision?: boolean;
+  /** An exact rule id. */
+  decisionRule?: string;
 }
 
 export function fleetInvocations(
@@ -222,6 +237,8 @@ export function fleetInvocations(
   if (p.method) q.set('method', p.method);
   if (p.outcome) q.set('outcome', p.outcome);
   if (p.lifecycle) q.set('lifecycle', p.lifecycle);
+  if (p.hasDecision !== undefined) q.set('has_decision', String(p.hasDecision));
+  if (p.decisionRule) q.set('decision_rule', p.decisionRule);
   const s = q.toString();
   return api<InvocationsPage>(`/fleet/proxy-invocations${s ? `?${s}` : ''}`, { signal });
 }
