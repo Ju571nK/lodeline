@@ -112,6 +112,24 @@ pub enum Tool {
     Unavailable(ToolUnavailable),
 }
 
+/// The only decision kind in slice 1. The call is forwarded as without the rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionKind {
+    WouldDeny,
+}
+
+wire_struct! {
+    /// The first would-deny rule that matched the call, in config order.
+    /// Never a tool name, argument or rule text.
+    pub struct Decision {
+        pub kind: DecisionKind,
+        pub rule_id: Id,
+    }
+}
+
+no_rules!(Decision);
+
 wire_struct! {
     pub struct InvocationStarted {
         pub invocation_id: Uuid,
@@ -123,11 +141,19 @@ wire_struct! {
         /// Present exactly when `method` is `tools/call`.
         #[serde(default, deserialize_with = "crate::helpers::present", skip_serializing_if = "Option::is_none")]
         pub tool: Option<Tool>,
+        /// Only on `tools/call`; absent when no rule matched or the route has no policy.
+        #[serde(default, deserialize_with = "crate::helpers::present", skip_serializing_if = "Option::is_none")]
+        pub decision: Option<Decision>,
     }
 }
 
 impl Validate for InvocationStarted {
     fn validate(&self) -> Result<(), ValidationError> {
+        if self.decision.is_some() && self.method != Method::ToolsCall {
+            return Err(ValidationError::new(
+                "decision is only allowed on tools/call",
+            ));
+        }
         match (self.method, &self.tool) {
             (Method::ToolsCall, None) => {
                 return Err(ValidationError::new("tools/call start requires tool"))

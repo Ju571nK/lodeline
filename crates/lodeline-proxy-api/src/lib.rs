@@ -66,6 +66,7 @@ pub mod error;
 pub mod event;
 pub mod origin;
 pub mod parse;
+pub mod policy;
 pub mod registry;
 pub mod scalar;
 pub mod status;
@@ -78,13 +79,17 @@ pub use config::{
 };
 pub use error::{ApiError, ErrorBody, ErrorCode, ErrorItem, UnknownCode, ValidationError};
 pub use event::{
-    EventPayload, IngestRequest, IngestResponse, InvocationCancelRequested, InvocationCompleted,
-    InvocationStarted, ProxyEvent,
+    Decision, DecisionKind, EventPayload, IngestRequest, IngestResponse, InvocationCancelRequested,
+    InvocationCompleted, InvocationStarted, ProxyEvent,
 };
 pub use parse::{
     parse_api_error, parse_config, parse_config_put, parse_event, parse_event_batch,
     parse_ingest_response, parse_inventory_report, parse_status, parse_status_response,
     parse_upload, parse_upload_response, ErrorCategory, ParseError,
+};
+pub use policy::{
+    PolicyMatch, PolicyMethod, PolicyRule, RoutePolicy, RuleEffect, RuleEnforcement,
+    MAX_POLICY_RULES_PER_ROUTE,
 };
 pub use registry::{
     Change, Comparison, Completeness, DefinitionComparison, EntryView, IncompleteReason,

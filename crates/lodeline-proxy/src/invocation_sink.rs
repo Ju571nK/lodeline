@@ -1023,6 +1023,7 @@ fn started_of(
         method: event_method(method),
         actor: audit.actor.clone(),
         tool,
+        decision: None,
     }
 }
 

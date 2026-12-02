@@ -113,6 +113,89 @@ fn reject_all(cases: Vec<(String, Value)>) {
     }
 }
 
+// ---------------------------------------------------------------- events: would-deny decision
+
+fn would_deny() -> Value {
+    json!({"kind": "would_deny", "rule_id": "block-delete.1"})
+}
+
+#[test]
+fn would_deny_decision_round_trips_on_a_tools_call_start() {
+    let v = set(example(), &["payload", "decision"], would_deny());
+    let event = accepted(&v);
+    assert_eq!(serde_json::to_value(&event).unwrap(), v);
+    let without = serde_json::to_value(accepted(&example())).unwrap();
+    assert!(without["payload"].get("decision").is_none());
+}
+
+#[test]
+fn would_deny_decision_is_rejected_outside_its_contract() {
+    let mut cases: Vec<(String, Value)> = Vec::new();
+    for (label, value) in [
+        (
+            "decision kind denied",
+            json!({"kind": "denied", "rule_id": "block-delete.1"}),
+        ),
+        (
+            "decision kind allow",
+            json!({"kind": "allow", "rule_id": "block-delete.1"}),
+        ),
+        ("decision without rule_id", json!({"kind": "would_deny"})),
+        (
+            "decision without kind",
+            json!({"rule_id": "block-delete.1"}),
+        ),
+        (
+            "decision rule_id with space",
+            json!({"kind": "would_deny", "rule_id": "block delete"}),
+        ),
+        (
+            "decision rule_id empty",
+            json!({"kind": "would_deny", "rule_id": ""}),
+        ),
+        (
+            "decision tool name",
+            set(would_deny(), &["tool_name"], json!("canary-secret")),
+        ),
+        (
+            "decision arguments",
+            set(would_deny(), &["arguments"], json!({"token": "canary"})),
+        ),
+        (
+            "decision reason",
+            set(would_deny(), &["reason"], json!("canary-secret")),
+        ),
+        ("decision null", Value::Null),
+        ("decision empty object", json!({})),
+    ] {
+        cases.push((
+            label.into(),
+            set(example(), &["payload", "decision"], value),
+        ));
+    }
+    cases.push((
+        "decision on completion".into(),
+        set(completion(), &["payload", "decision"], would_deny()),
+    ));
+    cases.push((
+        "decision on cancel".into(),
+        set(cancel(), &["payload", "decision"], would_deny()),
+    ));
+    for method in ["initialize", "ping", "tools/list", "unknown"] {
+        let mut off = del(example(), &["payload", "tool"]);
+        off = set(off, &["payload", "method"], json!(method));
+        if method == "initialize" {
+            off = set(off, &["payload", "protocol_version"], json!("unknown"));
+        }
+        accepted(&off);
+        cases.push((
+            format!("decision on {method} start"),
+            set(off, &["payload", "decision"], would_deny()),
+        ));
+    }
+    reject_all(cases);
+}
+
 // ---------------------------------------------------------------- events: positive
 
 #[test]
