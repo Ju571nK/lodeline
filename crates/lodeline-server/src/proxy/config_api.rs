@@ -18,6 +18,7 @@
 //! the TTL refresh of control-plane §6.2 (M-1); the stamps are excluded from
 //! `config_hash`, so a refresh never looks like a new config.
 
+use super::audit::AuditPolicyRule;
 use super::guard::{proxy_unknown, VerifiedProxy};
 use super::identity::is_dns_label;
 use super::mgmt::{
@@ -146,6 +147,27 @@ pub fn put_config(ctx: &ProxyContext, req: &MgmtRequest, path_id: &str, body: &[
         .routes
         .iter()
         .map(|r| (r.route_id.as_str().to_owned(), r.allow_private_destination))
+        .collect();
+    ok.policy = cfg
+        .routes
+        .iter()
+        .filter_map(|r| {
+            let rules = &r.policy.as_ref()?.rules;
+            let wire = |v: &_| match serde_json::to_value(v) {
+                Ok(serde_json::Value::String(s)) => s,
+                _ => String::new(),
+            };
+            Some((
+                r.route_id.as_str().to_owned(),
+                rules
+                    .iter()
+                    .map(|rule| AuditPolicyRule {
+                        rule_id: rule.rule_id.as_str().to_owned(),
+                        enforcement: wire(&rule.enforcement),
+                    })
+                    .collect(),
+            ))
+        })
         .collect();
     // Audit BEFORE the effect.
     if let Err(e) = audit_of(ctx).append(ok) {

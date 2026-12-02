@@ -74,6 +74,10 @@ pub struct MgmtAuditRecord {
     /// Accepted config PUT settings by route ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub allow_private_destination: BTreeMap<String, bool>,
+    /// Accepted config PUT: each route that has a policy, with its rules' IDs and
+    /// enforcement in config order. Never the `match` contents (W6).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub policy: BTreeMap<String, Vec<AuditPolicyRule>>,
     /// The fingerprint a registration or promotion is about (public data).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject_fingerprint: Option<String>,
@@ -96,6 +100,14 @@ pub struct MgmtAuditRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_by_assurance: Option<String>,
     pub prev_hash: String,
+}
+
+/// One rule of a route policy as the audit record states it: the operator's
+/// rule ID and its enforcement, nothing of what it matches.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditPolicyRule {
+    pub rule_id: String,
+    pub enforcement: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -125,6 +137,7 @@ pub struct AuditEntry {
     pub to_revision: Option<u64>,
     pub config_hash: Option<String>,
     pub allow_private_destination: BTreeMap<String, bool>,
+    pub policy: BTreeMap<String, Vec<AuditPolicyRule>>,
     pub subject_fingerprint: Option<String>,
     pub replaced_fingerprint: Option<String>,
     pub metadata_ref: Option<String>,
@@ -383,6 +396,7 @@ impl MgmtAudit {
             to_revision: e.to_revision,
             config_hash: e.config_hash,
             allow_private_destination: e.allow_private_destination,
+            policy: e.policy,
             subject_fingerprint: e.subject_fingerprint,
             replaced_fingerprint: e.replaced_fingerprint,
             metadata_ref: e.metadata_ref,

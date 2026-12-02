@@ -810,15 +810,15 @@ fn table_exists(path: &Path, name: &str) -> bool {
 
 #[test]
 fn migration_v1_to_v2_rebuilds_projections() {
-    // v1 -> v2 rebuilds the projections; the same open then continues to v3.
-    assert_eq!(SCHEMA_VERSION, 3);
+    // v1 -> v2 rebuilds the projections; the same open then continues to v4.
+    assert_eq!(SCHEMA_VERSION, 4);
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("l.sqlite");
     build_v1(&path, &v1_events(), None);
     assert_eq!(user_version(&path), 1);
 
     let l = Ledger::open(&path, LedgerOptions::default()).unwrap();
-    assert_eq!(user_version(&path), 3);
+    assert_eq!(user_version(&path), 4);
     let p1 = inv_of(&l, "px", 1);
     assert_eq!(
         (p1.lifecycle, p1.outcome.as_deref()),
@@ -887,7 +887,7 @@ fn newer_schema_is_still_refused() {
     drop(Ledger::open(&p, LedgerOptions::default()).unwrap());
     rusqlite::Connection::open(&p)
         .unwrap()
-        .pragma_update(None, "user_version", 4)
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
         .unwrap();
     assert!(Ledger::open(&p, LedgerOptions::default()).is_err());
 }
@@ -2168,6 +2168,15 @@ fn a_v3_ledger_upgrades_with_its_rows_intact_and_old_rows_keep_a_null_decision()
 
     let l = open(d.path());
     assert_eq!(user_version(&path), 4);
+    let c = rusqlite::Connection::open(&path).unwrap();
+    let has_index: bool = c
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'projections_decision_rule')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(has_index, "the upgrade creates the decision index");
     assert_eq!(inv_of(&l, "px", 1), before.0);
     assert_eq!(inv_of(&l, "px", 2), before.1);
     let mut f = InvocationFilter::new(ProxyScope::All);

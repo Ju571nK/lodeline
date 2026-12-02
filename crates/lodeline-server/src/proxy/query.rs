@@ -1013,6 +1013,8 @@ async fn list_invocations_inner(
             "outcome",
             "lifecycle",
             "tool_ref",
+            "decision_rule",
+            "has_decision",
             "from",
             "to",
             "time_basis",
@@ -1045,6 +1047,18 @@ async fn list_invocations_inner(
                 .map_err(|_| QErr::Filter)
         })
         .transpose()?;
+    f.decision_rule = p
+        .remove("decision_rule")
+        .map(|v| parse_id(&v))
+        .transpose()?;
+    f.has_decision = p
+        .remove("has_decision")
+        .map(|v| match v.as_str() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(QErr::Filter),
+        })
+        .transpose()?;
     f.from = p.remove("from").map(|v| parse_time(&v)).transpose()?;
     f.to = p.remove("to").map(|v| parse_time(&v)).transpose()?;
     f.time_basis = match p.remove("time_basis").as_deref() {
@@ -1053,7 +1067,7 @@ async fn list_invocations_inner(
         Some(_) => return Err(QErr::Filter),
     };
     let norm = format!(
-        "proxy_id={};upstream_id={};actor_id={};method={};outcome={};lifecycle={};tool_ref={};from={};to={};time_basis={}",
+        "proxy_id={};upstream_id={};actor_id={};method={};outcome={};lifecycle={};tool_ref={};decision_rule={};has_decision={};from={};to={};time_basis={}",
         f.proxy_id.as_deref().unwrap_or(""),
         f.upstream_id.as_deref().unwrap_or(""),
         f.actor_id.as_deref().unwrap_or(""),
@@ -1061,6 +1075,8 @@ async fn list_invocations_inner(
         f.outcome.as_deref().unwrap_or(""),
         f.lifecycle.map_or("", Lifecycle::as_str),
         f.tool_ref.as_deref().unwrap_or(""),
+        f.decision_rule.as_deref().unwrap_or(""),
+        f.has_decision.map_or("", |b| if b { "true" } else { "false" }),
         f.from.map_or(String::new(), |v| v.to_string()),
         f.to.map_or(String::new(), |v| v.to_string()),
         match f.time_basis {

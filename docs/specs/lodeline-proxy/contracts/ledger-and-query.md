@@ -205,8 +205,11 @@ The server ledger schema version goes from 3 to 4. The invocation projection gai
 nullable text columns, `decision_kind` and `decision_rule`, set together from the start's
 `decision` or both `null`, and an index on `decision_rule` that holds only rows where it is
 not `null`. The migration only adds the columns and the index; a row projected before it has
-both `null`. Whether such a row is filled by re-projecting its stored start event is
-**[OPEN]** for the S4 step. No other column changes.
+both `null` and is not re-projected. Decided in S4: no backfill, because a server older than
+schema 4 refuses a start that has a `decision`, so no stored event can carry one and a
+re-projection would also give `null`. A projection rebuild, such as the one that runs when a
+version 1 file is upgraded, fills both columns from the stored start. A server older than
+schema 4 refuses to open a schema 4 file. No other column changes.
 
 ### Rules
 

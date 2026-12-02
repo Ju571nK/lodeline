@@ -30,10 +30,10 @@
 //! conflict even after the body has been removed by retention.
 
 use super::projection::{
-    project_with, ActorInfo, EventAggregate, EventIdentity, Flag, GapPage, InvocationDetail,
-    InvocationFilter, InvocationPage, Lifecycle, Projection, ProjectionInput, ProxyScope,
-    TailGapChange, TimeBasis, ToolInfo, MAX_DETAIL_EVENTS, MAX_GAP_PAGE, MAX_LIST_LIMIT,
-    MAX_PROJECTION_EVENTS,
+    project_with, ActorInfo, DecisionInfo, EventAggregate, EventIdentity, Flag, GapPage,
+    InvocationDetail, InvocationFilter, InvocationPage, Lifecycle, Projection, ProjectionInput,
+    ProxyScope, TailGapChange, TimeBasis, ToolInfo, MAX_DETAIL_EVENTS, MAX_GAP_PAGE,
+    MAX_LIST_LIMIT, MAX_PROJECTION_EVENTS,
 };
 use crate::config::ProxyConfig;
 use anyhow::{bail, Context, Result};
@@ -51,7 +51,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 /// Format version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 /// Read connections of the S5 read API (WAL readers do not block each other or
 /// the writer). Initial test value (D-04).
 pub const READ_POOL_SIZE: usize = 4;
@@ -563,6 +563,8 @@ CREATE TABLE projections (
     start_epoch_id          TEXT,
     flags                   TEXT NOT NULL,
     event_count             INTEGER NOT NULL,
+    decision_kind           TEXT,
+    decision_rule           TEXT,
     PRIMARY KEY (proxy_id, invocation_id)
 ) WITHOUT ROWID;
 CREATE UNIQUE INDEX projections_created ON projections (created_seq);
@@ -572,7 +574,18 @@ CREATE INDEX projections_proxy_lifecycle ON projections (proxy_id, lifecycle, cr
 CREATE INDEX projections_proxy_upstream ON projections (proxy_id, upstream_id, created_seq);
 CREATE INDEX projections_last_received ON projections (proxy_id, last_received_at);
 CREATE INDEX projections_tool_ref ON projections (tool_ref) WHERE tool_ref IS NOT NULL;
+CREATE INDEX projections_decision_rule ON projections (decision_rule) WHERE decision_rule IS NOT NULL;
 ";
+
+/// What v4 adds to a v3 `projections` table (P2 slice 1, W4). Fresh files and the
+/// v1 -> v2 rebuild get the columns from `PROJECTIONS_DDL`, so the migration adds
+/// each column only when it is missing. Rows projected before v4 keep both
+/// columns `NULL`: no stored event can carry a decision before v4, because an older
+/// server refuses a start that has one, so there is nothing to backfill.
+const V4_DECISION_COLUMNS: [&str; 2] = ["decision_kind", "decision_rule"];
+
+const V4_DECISION_INDEX_DDL: &str = "CREATE INDEX IF NOT EXISTS projections_decision_rule
+    ON projections (decision_rule) WHERE decision_rule IS NOT NULL;";
 
 /// Indexes for the gap page (`ORDER BY open DESC, rowid_seq DESC`) and the open counts.
 const GAPS_INDEXES_DDL: &str = "
@@ -1125,6 +1138,12 @@ impl Ledger {
         text("p.method", &filter.method, &mut sql);
         text("p.outcome", &filter.outcome, &mut sql);
         text("p.tool_ref", &filter.tool_ref, &mut sql);
+        text("p.decision_rule", &filter.decision_rule, &mut sql);
+        match filter.has_decision {
+            Some(true) => sql.push_str(" AND p.decision_rule IS NOT NULL"),
+            Some(false) => sql.push_str(" AND p.decision_rule IS NULL"),
+            None => {}
+        }
         if let ProxyScope::Only(allowed) = &filter.scope {
             if allowed.is_empty() {
                 sql.push_str(" AND 0");
@@ -1883,8 +1902,11 @@ fn init_schema(conn: &mut Connection) -> Result<()> {
             Ok(())
         }
         (SCHEMA_VERSION, _) => Ok(()),
-        (1, _) => migrate_v1_to_v2(conn).and_then(|()| migrate_v2_to_v3(conn)),
-        (2, _) => migrate_v2_to_v3(conn),
+        (1, _) => migrate_v1_to_v2(conn)
+            .and_then(|()| migrate_v2_to_v3(conn))
+            .and_then(|()| migrate_v3_to_v4(conn)),
+        (2, _) => migrate_v2_to_v3(conn).and_then(|()| migrate_v3_to_v4(conn)),
+        (3, _) => migrate_v3_to_v4(conn),
         _ => bail!("ledger database has an unknown format version"),
     }
 }
@@ -1947,7 +1969,7 @@ fn migrate_v1_to_v2(conn: &mut Connection) -> Result<()> {
 fn migrate_v2_to_v3(conn: &mut Connection) -> Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version == SCHEMA_VERSION {
+    if version >= 3 {
         return Ok(()); // another process migrated first
     }
     if version != 2 {
@@ -1956,9 +1978,40 @@ fn migrate_v2_to_v3(conn: &mut Connection) -> Result<()> {
     tx.execute_batch("ALTER TABLE gaps ADD COLUMN details TEXT;")
         .and_then(|()| tx.execute_batch(super::ledger_inventory::INVENTORY_DDL))
         .context("migrate ledger schema to v3")?;
-    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.pragma_update(None, "user_version", 3)?;
     tx.commit().context("commit ledger v3 migration")?;
     tracing::info!("proxy ledger migrated to schema v3");
+    Ok(())
+}
+
+/// v3 -> v4 in ONE transaction: the nullable `decision_kind` and
+/// `decision_rule` columns and their partial index. Existing rows keep both
+/// `NULL` (see `V4_DECISION_COLUMNS`).
+fn migrate_v3_to_v4(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version == SCHEMA_VERSION {
+        return Ok(()); // another process migrated first
+    }
+    if version != 3 {
+        bail!("ledger database has an unknown format version");
+    }
+    for col in V4_DECISION_COLUMNS {
+        let present: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('projections') WHERE name = ?1)",
+            [col],
+            |r| r.get(0),
+        )?;
+        if !present {
+            tx.execute_batch(&format!("ALTER TABLE projections ADD COLUMN {col} TEXT;"))
+                .context("migrate ledger schema to v4")?;
+        }
+    }
+    tx.execute_batch(V4_DECISION_INDEX_DDL)
+        .context("migrate ledger schema to v4")?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit().context("commit ledger v4 migration")?;
+    tracing::info!("proxy ledger migrated to schema v4");
     Ok(())
 }
 
@@ -2048,6 +2101,7 @@ fn store_projection(tx: &rusqlite::Transaction<'_>, p: &Projection) -> Result<()
         }
     };
     let a = p.actor.as_ref();
+    let d = p.decision.as_ref();
     let flags = p
         .flags
         .iter()
@@ -2062,9 +2116,9 @@ fn store_projection(tx: &rusqlite::Transaction<'_>, p: &Projection) -> Result<()
             actor_kind, authentication_method, evidence_source, credential_owner_id,
             tool_status, tool_ref, tool_reason, cancel_observed, started_at, started_at_s,
             completed_at, completed_at_s, first_received_at, last_received_at, start_epoch_id,
-            flags, event_count)
+            flags, event_count, decision_kind, decision_rule)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,
-                 ?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34)",
+                 ?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36)",
         params![
             p.proxy_id,
             p.invocation_id,
@@ -2100,6 +2154,8 @@ fn store_projection(tx: &rusqlite::Transaction<'_>, p: &Projection) -> Result<()
             p.start_epoch_id,
             flags,
             p.event_count,
+            d.map(|d| d.kind.as_str()),
+            d.map(|d| d.rule_id.as_str()),
         ],
     )?;
     Ok(())
@@ -2114,7 +2170,7 @@ const PROJ_SELECT: &str = "p.proxy_id, p.invocation_id, p.created_seq, p.lifecyc
     p.route_revision, p.actor_id, p.actor_kind, p.authentication_method, p.evidence_source,
     p.credential_owner_id, p.tool_status, p.tool_ref, p.tool_reason, p.cancel_observed,
     p.started_at, p.started_at_s, p.completed_at, p.completed_at_s, p.first_received_at,
-    p.last_received_at, p.start_epoch_id, p.flags, p.event_count,
+    p.last_received_at, p.start_epoch_id, p.flags, p.event_count, p.decision_kind, p.decision_rule,
     (p.lifecycle = 'started' AND p.start_epoch_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM epochs e WHERE e.proxy_id = p.proxy_id AND e.epoch_id = p.start_epoch_id
           AND e.ord = (SELECT MAX(m.ord) FROM epochs m WHERE m.proxy_id = p.proxy_id)))";
@@ -2132,6 +2188,14 @@ fn projection_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Projection> {
             rusqlite::types::Type::Text,
             what.to_string().into(),
         )
+    };
+    let decision = match (
+        r.get::<_, Option<String>>(34)?,
+        r.get::<_, Option<String>>(35)?,
+    ) {
+        (None, None) => None,
+        (Some(kind), Some(rule_id)) => Some(DecisionInfo { kind, rule_id }),
+        _ => return Err(bad("decision")),
     };
     let tool = match tool_status.as_deref() {
         None => None,
@@ -2176,7 +2240,7 @@ fn projection_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Projection> {
         actor,
         tool,
         cancel_observed: r.get::<_, i64>(24)? != 0,
-        decision: None,
+        decision,
         started_at: r.get(25)?,
         started_at_s: r.get(26)?,
         completed_at: r.get(27)?,
@@ -2184,7 +2248,7 @@ fn projection_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Projection> {
         first_received_at: r.get(29)?,
         last_received_at: r.get(30)?,
         start_epoch_id: r.get(31)?,
-        epoch_superseded: r.get::<_, i64>(34)? != 0,
+        epoch_superseded: r.get::<_, i64>(36)? != 0,
         flags: flags.split(',').filter_map(Flag::parse).collect(),
         event_count: r.get(33)?,
     })
