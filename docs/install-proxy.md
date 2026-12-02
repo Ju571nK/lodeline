@@ -446,7 +446,9 @@ curl --cert host.crt --key host.key --cacert host-ca.crt \
   "https://lodeline-server.example.internal:8443/v1/proxy-invocations?proxy_id=px-example-01&method=tools/call&decision_rule=no-delete"
 ```
 
-The console is read-only and may not show the decision yet. The management audit
+The console stays read-only. Its proxy invocation list shows a "would deny" badge with
+the rule ID, the detail page states the rule, and the list can filter by decision and
+rule ID. The management audit
 (`lodeline-server proxy audit`) records the rule IDs and `enforcement` of each route
 that has a policy when you PUT a config, not the `match` contents.
 

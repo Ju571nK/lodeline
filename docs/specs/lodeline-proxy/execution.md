@@ -8,7 +8,7 @@
 - **P0 종료(2026-10-11, 계약 수준, 사용자 결정).** 잔여 항목과 담당 P1 작업은 [decisions.md "P0 종료"](decisions.md).
 - **릴리스 배선(2026-11-30).** Linux rpm·deb·tar.gz 릴리스 자산을 만드는 배선이 `release.yml`에 있다(소유자 결정 Q8 A, [decisions.md](decisions.md)). vendor client 측정(Q2)은 2026-11-30에 끝났고([support-matrix.md](support-matrix.md) 3절), 실제 태그는 소유자가 정한다. T-16은 목표 환경 측정이 남아 열려 있다.
 - **P1 상태(2026-11-26, origin/main 60b194dc 기준).** 관찰 경로는 구현되어 있고 시험이 있다. P1 인수는 완료되지 않았다([spec.md](spec.md) "단계별 완료 정의"). PX-012와 PX-014는 부분 구현이다. P2·P3는 구현되어 있지 않다(`crates/lodeline-proxy-api/src/config.rs`의 `Mode`는 `Observe`만 있고 [plan.md](plan.md)의 P2·P3 작업은 모두 미체크).
-- **P2 슬라이스 1 상태(2026-12-02).** 규칙을 기록만 하는 would-deny 경로는 proxy(S3, #834)와 서버(S4, #835)에 구현되어 있고, `lodeline-proxy-e2e`의 `server_proxy_would_deny_e2e.rs`가 실제 서버와 실제 proxy로 PUT에서 조회까지 확인한다. 안내 문서는 [install-proxy.md](../../install-proxy.md) 7.1이다. 콘솔 표시(S5)는 별도 변경이다. `Mode`는 여전히 `Observe`뿐이고 어떤 호출도 거절하거나 바꾸지 않는다. 규칙별 enforce(슬라이스 2)와 P3는 구현되어 있지 않다.
+- **P2 슬라이스 1 상태(2026-12-02).** 규칙을 기록만 하는 would-deny 경로는 proxy(S3, #834)와 서버(S4, #835)에 구현되어 있고, `lodeline-proxy-e2e`의 `server_proxy_would_deny_e2e.rs`가 실제 서버와 실제 proxy로 PUT에서 조회까지 확인한다. 안내 문서는 [install-proxy.md](../../install-proxy.md) 7.1이다. 콘솔 표시(S5, #837)도 머지됐다. `Mode`는 여전히 `Observe`뿐이고 어떤 호출도 거절하거나 바꾸지 않는다. 규칙별 enforce(슬라이스 2)와 P3는 구현되어 있지 않다.
 - **콘솔.** 읽기 전용 proxy 화면이 있다: 상세 `apps/manager/web/src/components/Proxy/ProxyDetailView.tsx`(경로 `apps/manager/web/src/routes/_authed/proxies/$proxyId.tsx`)와 호출 목록 `apps/manager/web/src/routes/_authed/proxy-invocations/index.tsx`. 콘솔은 proxy를 바꿀 수 없다. 설정 화면(plan.md T-15)과 실제 데이터 end-to-end는 남아 있다. 브라우저 시험은 mock fleet을 쓴다.
 - **실기 측정 범위.** AWS(t4g.small 2대, AL2023 aarch64) 측정은 있고 측정 범위는 아래 2026-11 run 절에 남아 있다. Rocky 9 컨테이너의 rpm 설치 확인은 `.github/workflows/packages.yml`에 정의되어 있으나 이 문서는 실행 결과를 인용하지 않는다. vendor client 3종은 2026-11-30에 macOS에서 proxy 경유로 한 번씩 측정했다([support-matrix.md](support-matrix.md) 3절). 2026-12-02 소유자 결정(Q5 A, Q6 B): 기존 시험 구성(aarch64, AL2023)에서 다시 실행했고, 목표 호스트와 성능 목표는 4 vCPU Rocky 9 호스트를 확보할 때까지 보류하며, 공개 HTTPS run은 지금 하지 않는다. 아직 측정하지 않은 것: D2 공개 HTTPS, 목표 환경(Rocky 9, 4 vCPU, 8 GiB)과 x86_64 하드웨어에서의 [validation.md](validation.md) 성능 목표, proxy SELinux 도메인. 성능 측정 도구와 t4g.small 실측은 아래 `feat/proxy-loadgen` 절. 단일 호스트 패키지 시험은 호스트 사이 경로를 지나지 않았다.
 - **열린 항목: proxy SELinux 도메인.** `lodeline-proxy.service`는 `unconfined_service_t`로 실행된다. `packaging/selinux/`의 `lodeline.te`와 `lodeline.fc`에 proxy 규칙이 없고, 유닛 파일 주석과 `packaging/README.md`가 "proxy 도메인은 hardware verification 때까지 보류, 그동안 unconfined"라고 적는다. AWS 실기 run I(2026-11-06, AL2023, SELinux Enforcing)는 이 상태에서 AVC 0건을 확인했을 뿐, 제한된 `lodeline_proxy_t` 도메인은 없고 따라서 측정하지 않았다. 2026-12-02 소유자 결정(Q7 A): 첫 릴리스는 이 상태, 곧 unconfined로 낸다.
@@ -20,13 +20,13 @@
 
 ## 2026-12-02 P2 슬라이스 1 안내 문서와 e2e (`feat/proxy-p2-guide-e2e`, S6)
 
-문서와 시험만 바꿨다. 제품 코드, wire, 계약 필드, reason, 이벤트는 바꾸지 않았다. **슬라이스 1은 어떤 호출도 거절하거나 바꾸지 않는다.** S2(#833), S3(#834), S4(#835)는 머지됐고 S5(콘솔 표시)는 다른 변경이다.
+문서와 시험만 바꿨다. 제품 코드, wire, 계약 필드, reason, 이벤트는 바꾸지 않았다. **슬라이스 1은 어떤 호출도 거절하거나 바꾸지 않는다.** S2(#833), S3(#834), S4(#835), S5(콘솔 표시, #837)는 머지됐다.
 
 - e2e: `crates/lodeline-proxy-e2e/tests/server_proxy_would_deny_e2e.rs`. 실제 `lifecycle::run_tuned` proxy와 실제 서버를 mTLS로 잇고, 관리 API로 route `policy`를 PUT한다(tool 이름 규칙 둘이 같은 tool에 맞음, `tools_except` 규칙, principal 규칙). 다섯 `tools/call`(맞는 것 셋, 안 맞는 것 둘, principal 둘)이 upstream에 클라이언트가 보낸 바이트 그대로 도착하고, 서버 조회에서 맞은 start는 config 순서의 첫 규칙을 `decision.rule_id`로 갖고 안 맞은 start는 `null`이며, 필터 `decision_rule`과 `has_decision`이 맞는 기록을 고른다. 응답에는 tool 이름이 없다.
 - 변형 시험(시험이 실패하는 것을 직접 확인): proxy가 `decision`을 싣지 않음, 마지막 규칙을 고름, `tools_except` 무시, `principals` 무시, 서버의 `has_decision` 반전, `decision_rule` 필터 무시. 여섯 개 모두 실패한다.
 - 안내 문서: [install-proxy.md](../../install-proxy.md) 7.1. 규칙 모양, 기록만 한다는 점, 읽는 방법(서버 조회와 필터), 배포 순서(서버, proxy 전부, 그 다음 규칙)와 옛 proxy·옛 서버의 반응, 규칙이 못 보는 것(proxy를 지나지 않는 client, `tools/call` 아닌 method, 인자, 아직 도착하지 않은 기록). 규칙 상한 64는 제안이고 호출 경로의 비용은 측정하지 않았다고 적었다.
-- 측정하지 않은 것: 규칙이 있을 때와 없을 때의 속도. 이 PR은 loadgen 수치를 저장소에 넣지 않았고 속도 주장도 하지 않는다. 콘솔 표시, 실제 client 거절 시험(S7)과 enforce는 이 변경에 없다.
-- 다음: S5 콘솔, 그 뒤 관찰 기간(소유자가 데이터를 본다).
+- 측정하지 않은 것: 규칙이 있을 때와 없을 때의 속도. 이 PR은 loadgen 수치를 저장소에 넣지 않았고 속도 주장도 하지 않는다. 콘솔 표시(S5, #837)는 이 변경에 없고, 실제 client 거절 시험(S7)과 enforce도 없다.
+- 다음: 관찰 기간(소유자가 데이터를 본다).
 
 ## 2026-12-02 P2 슬라이스 1 proxy 규칙 평가·기록 (`feat/proxy-p2-would-deny`, S3)
 
