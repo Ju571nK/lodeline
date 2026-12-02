@@ -691,6 +691,9 @@ Defaults live in the proxy. A config may only lower a value. They are first
 values for the first deployment, not performance guarantees, and not measured
 under load.
 
+Public HTTPS is untested: only loopback HTTPS and private-network runs were done.
+Performance is unmeasured: the target host (Rocky 9, 4 vCPU) has not been run.
+
 | Limit | Default | When it is hit |
 |---|---|---|
 | request body / header | 1 MiB / 32 KiB | 413 `request_too_large` / 431 `headers_too_large` before the upstream is called |
