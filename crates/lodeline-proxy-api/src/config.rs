@@ -94,6 +94,9 @@ pub const MAX_LIMIT_REQUEST_BYTES: i64 = 16 * 1024 * 1024;
 pub const MAX_LIMIT_RESPONSE_BYTES: i64 = 64 * 1024 * 1024;
 pub const MAX_LIMIT_TIMEOUT_SECONDS: i64 = 600;
 
+/// Rule maximum per route (control-plane 6.1a proposal, not yet confirmed).
+pub const MAX_POLICY_RULES_PER_ROUTE: usize = 64;
+
 /// Fields excluded from the hash (they change on every refresh).
 pub const HASH_EXCLUDED_FIELDS: [&str; 3] = ["issued_at", "expires_at", "ttl_seconds"];
 
@@ -1156,5 +1159,287 @@ mod tests {
                 5,
             )
             .is_err());
+    }
+
+    fn rule(id: &str) -> Value {
+        json!({"rule_id": id, "effect": "deny", "enforcement": "would_deny",
+            "match": {"tools": ["delete_repo"]}})
+    }
+
+    fn with_rules(rules: Value) -> Value {
+        json!({"rules": rules})
+    }
+
+    fn spec_with_policy(policy: Value) -> Value {
+        let mut s = spec();
+        s["routes"][0]["policy"] = policy;
+        s
+    }
+
+    fn full_with_policy(policy: Value) -> Value {
+        let mut f = full();
+        f["routes"][0]["policy"] = policy;
+        f
+    }
+
+    #[test]
+    fn route_without_policy_keeps_wire_and_hash() {
+        let cfg = parse_config(&bytes(&full())).unwrap();
+        assert!(serde_json::to_value(&cfg).unwrap()["routes"][0]
+            .get("policy")
+            .is_none());
+        assert_eq!(
+            cfg.config_hash().as_str(),
+            "048994889e8d443294a9e3a96eca0c71b72cff8f24692af35c87cbfe3fb7d7fa"
+        );
+        let p = parse_config_put(&put(spec())).unwrap();
+        assert!(serde_json::to_value(&p.config).unwrap()["routes"][0]
+            .get("policy")
+            .is_none());
+    }
+
+    #[test]
+    fn policy_round_trips_in_both_route_dtos_and_changes_the_hash() {
+        let full_match = json!({"methods": ["tools/call"], "tools": ["a", "b"],
+            "tools_except": ["c"], "principals": ["claude"]});
+        let policy = with_rules(json!([
+            rule("block-delete.1"),
+            {"rule_id": "r2", "effect": "deny", "enforcement": "would_deny", "match": full_match},
+            {"rule_id": "r3", "effect": "deny", "enforcement": "would_deny",
+                "match": {"tools_except": ["safe"]}},
+        ]));
+        let input = spec_with_policy(policy.clone());
+        let parsed = parse_config_put(&put(input.clone())).unwrap();
+        assert_eq!(serde_json::to_value(&parsed.config).unwrap(), input);
+
+        let input = full_with_policy(policy);
+        let cfg = parse_config(&bytes(&input)).unwrap();
+        assert_eq!(serde_json::to_value(&cfg).unwrap(), input);
+        assert_ne!(
+            cfg.config_hash(),
+            parse_config(&bytes(&full())).unwrap().config_hash()
+        );
+    }
+
+    #[test]
+    fn into_config_carries_the_policy() {
+        let t = |s: &str| Timestamp::new(s).unwrap();
+        let input = spec_with_policy(with_rules(json!([rule("r1")])));
+        let p = parse_config_put(&put(input)).unwrap();
+        let cfg = p
+            .config
+            .into_config(
+                PositiveI64::new(1).unwrap(),
+                t("2026-10-11T00:00:00Z"),
+                t("2026-10-11T00:05:00Z"),
+                300,
+            )
+            .unwrap();
+        let out = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(out["routes"][0]["policy"], with_rules(json!([rule("r1")])));
+    }
+
+    #[test]
+    fn same_rule_id_on_two_routes_is_valid() {
+        let mut s = spec();
+        s["routes"]
+            .as_array_mut()
+            .unwrap()
+            .push(route_spec("r2", "https://api2.example.com/mcp"));
+        for i in 0..2 {
+            s["routes"][i]["policy"] = with_rules(json!([rule("same")]));
+        }
+        assert!(parse_config_put(&put(s)).is_ok());
+    }
+
+    #[test]
+    fn rule_maximum_is_one_named_const() {
+        assert_eq!(MAX_POLICY_RULES_PER_ROUTE, 64);
+        let rules =
+            |n: usize| Value::Array((0..n).map(|i| rule(&format!("r{i}"))).collect::<Vec<_>>());
+        assert!(parse_config_put(&put(spec_with_policy(with_rules(rules(64))))).is_ok());
+        rejects(spec_with_policy(with_rules(rules(65))));
+    }
+
+    #[test]
+    fn invalid_policies_reject_the_whole_config() {
+        let m = |m: Value| json!({"rule_id": "r1", "effect": "deny", "enforcement": "would_deny", "match": m});
+        let ok_match = json!({"tools": ["x"]});
+        let mut cases: Vec<(&str, Value)> = vec![
+            ("policy null", Value::Null),
+            ("policy not an object", json!([])),
+            ("policy without rules", json!({})),
+            (
+                "policy unknown key",
+                json!({"rules": [rule("r1")], "mode": "x"}),
+            ),
+            ("empty rules", with_rules(json!([]))),
+            ("rules null", with_rules(Value::Null)),
+            (
+                "duplicate rule_id",
+                with_rules(json!([rule("r1"), rule("r1")])),
+            ),
+            ("rule_id with space", with_rules(json!([rule("a b")]))),
+            ("rule_id empty", with_rules(json!([rule("")]))),
+            ("rule_id leading dot", with_rules(json!([rule(".a")]))),
+            (
+                "rule without match",
+                with_rules(json!([{"rule_id": "r1",
+                "effect": "deny", "enforcement": "would_deny"}])),
+            ),
+            (
+                "rule without rule_id",
+                with_rules(json!([{"effect": "deny",
+                "enforcement": "would_deny", "match": ok_match}])),
+            ),
+            (
+                "rule without effect",
+                with_rules(json!([{"rule_id": "r1",
+                "enforcement": "would_deny", "match": ok_match}])),
+            ),
+            (
+                "rule without enforcement",
+                with_rules(json!([{"rule_id": "r1",
+                "effect": "deny", "match": ok_match}])),
+            ),
+            (
+                "effect allow",
+                with_rules(json!([{"rule_id": "r1", "effect": "allow",
+                "enforcement": "would_deny", "match": ok_match}])),
+            ),
+            (
+                "enforcement deny",
+                with_rules(json!([{"rule_id": "r1", "effect": "deny",
+                "enforcement": "deny", "match": ok_match}])),
+            ),
+            (
+                "enforcement enforce",
+                with_rules(json!([{"rule_id": "r1", "effect": "deny",
+                "enforcement": "enforce", "match": ok_match}])),
+            ),
+            (
+                "rule unknown key",
+                with_rules(json!([{"rule_id": "r1", "effect": "deny",
+                "enforcement": "would_deny", "match": ok_match, "reason": "x"}])),
+            ),
+            ("match empty", with_rules(json!([m(json!({}))]))),
+            (
+                "match without tools or tools_except",
+                with_rules(json!([m(json!(
+                {"methods": ["tools/call"], "principals": ["claude"]}))])),
+            ),
+            ("tools empty", with_rules(json!([m(json!({"tools": []}))]))),
+            (
+                "tools_except empty",
+                with_rules(json!([m(json!({"tools_except": []}))])),
+            ),
+            (
+                "tools not a list",
+                with_rules(json!([m(json!({"tools": "x"}))])),
+            ),
+            (
+                "tools entry not a string",
+                with_rules(json!([m(json!({"tools": [1]}))])),
+            ),
+            (
+                "methods empty",
+                with_rules(json!([m(json!({"methods": [], "tools": ["x"]}))])),
+            ),
+            (
+                "methods tools/list",
+                with_rules(json!([m(json!(
+                {"methods": ["tools/list"], "tools": ["x"]}))])),
+            ),
+            (
+                "methods initialize",
+                with_rules(json!([m(json!(
+                {"methods": ["initialize"], "tools": ["x"]}))])),
+            ),
+            (
+                "methods twice",
+                with_rules(json!([m(json!(
+                {"methods": ["tools/call", "tools/call"], "tools": ["x"]}))])),
+            ),
+            (
+                "methods not a list",
+                with_rules(json!([m(json!(
+                {"methods": "tools/call", "tools": ["x"]}))])),
+            ),
+            (
+                "principals empty",
+                with_rules(json!([m(json!(
+                {"principals": [], "tools": ["x"]}))])),
+            ),
+            (
+                "principal not in config",
+                with_rules(json!([m(json!(
+                {"principals": ["nobody"], "tools": ["x"]}))])),
+            ),
+            (
+                "principal bad id",
+                with_rules(json!([m(json!(
+                {"principals": ["a b"], "tools": ["x"]}))])),
+            ),
+            (
+                "match unknown key",
+                with_rules(json!([m(json!(
+                {"tools": ["x"], "glob": "*"}))])),
+            ),
+            (
+                "match arguments",
+                with_rules(json!([m(json!(
+                {"tools": ["x"], "arguments": {"a": 1}}))])),
+            ),
+            (
+                "match regex",
+                with_rules(json!([m(json!(
+                {"tools": ["x"], "tools_regex": ".*"}))])),
+            ),
+            (
+                "one bad rule among good",
+                with_rules(json!([rule("r1"), rule("r2"), m(json!({}))])),
+            ),
+        ];
+        let mut other_route = spec_with_policy(with_rules(json!([m(json!(
+            {"principals": ["other"], "tools": ["x"]}))])));
+        other_route["routes"]
+            .as_array_mut()
+            .unwrap()
+            .push(route_spec("r2", "https://api2.example.com/mcp"));
+        other_route["principals"]
+            .as_array_mut()
+            .unwrap()
+            .push(principal("other", V2, json!(["r2"])));
+        for (label, policy) in cases.drain(..) {
+            assert!(
+                parse_config_put(&put(spec_with_policy(policy.clone()))).is_err(),
+                "spec case {label} was accepted"
+            );
+            assert!(
+                parse_config(&bytes(&full_with_policy(policy))).is_err(),
+                "config case {label} was accepted"
+            );
+        }
+        rejects(other_route);
+    }
+
+    #[test]
+    fn policy_principal_must_be_allowed_on_the_route_in_both_dtos() {
+        let policy = with_rules(json!([{"rule_id": "r1", "effect": "deny",
+            "enforcement": "would_deny",
+            "match": {"principals": ["claude"], "tools": ["x"]}}]));
+        assert!(parse_config_put(&put(spec_with_policy(policy.clone()))).is_ok());
+        assert!(parse_config(&bytes(&full_with_policy(policy.clone()))).is_ok());
+        let mut f = full_with_policy(policy);
+        f["principals"][0]["routes"] = json!([]);
+        assert!(parse_config(&bytes(&f)).is_err());
+    }
+
+    #[test]
+    fn policy_errors_do_not_echo_input() {
+        let policy = with_rules(json!([{"rule_id": "CANARY-SECRET", "effect": "deny",
+            "enforcement": "would_deny", "match": {"tools": ["CANARY-SECRET"], "x": 1}}]));
+        let e = parse_config_put(&put(spec_with_policy(policy))).unwrap_err();
+        assert!(!format!("{e:?}{e}").contains("CANARY"));
     }
 }
