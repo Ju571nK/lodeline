@@ -26,8 +26,9 @@ assumes a running `lodeline-server` with mutual TLS, set up as in
 - **Linux only.** The proxy builds its TLS code for unix only, so there is no
   Windows or macOS service. The first verification target is Rocky Linux 9. Nothing
   was run on x86_64.
-- **One mode.** `observe` records and relays. There is no policy, no block list and
-  no approval step. It fails closed: when the proxy cannot record a call or has no
+- **One mode.** `observe` records and relays. There is no block list and no
+  approval step. A route may carry would-deny rules, which only record that a call
+  matched and never block, delay or change it (section 7.1). It fails closed: when the proxy cannot record a call or has no
   valid config, it refuses the call (section 10).
 - **Numbers are defaults, not promises.** The limits in section 12 are first
   values that nobody has measured under load.
@@ -392,6 +393,83 @@ A later change needs `"expected_revision"` set to the current revision.
   anything the client reports.
 - A principal may use only the routes in its `routes` list. A request for any other
   route, or for a route a later config revision removed, answers the same 401 as a wrong token.
+
+### 7.1 Would-deny rules (record only)
+
+A route may carry a `policy`: rules that say which calls would be denied if the proxy
+blocked calls. **A rule only records.** The proxy forwards every call as it does
+without rules, with the same bytes and the same reply. `mode` stays `observe`, and the
+only `enforcement` value is `would_deny`; any other value makes the config invalid.
+The proxy measures; it does not block.
+
+Add `policy` to a route in the same config PUT as the rest of the config:
+
+```json
+"routes": [{"route_id": "r1", "upstream_id": "example-mcp",
+            "upstream_url": "http://127.0.0.1:18080/mcp",
+            "upstream_protocol": "2025-11-25",
+            "credential_ref": "example-upstream",
+            "policy": {"rules": [
+              {"rule_id": "no-delete", "effect": "deny", "enforcement": "would_deny",
+               "match": {"tools": ["delete_repo"]}},
+              {"rule_id": "alice-writes", "effect": "deny", "enforcement": "would_deny",
+               "match": {"tools_except": ["list_repos", "get_repo"],
+                         "principals": ["alice"]}}]}}]
+```
+
+- `rule_id` is your choice, unique within the route, and has the same shape as the
+  other IDs. Everyone who can read the proxy views sees it, so keep secrets out of it.
+- `match` takes `tools` (exact tool names) or `tools_except` (every tool not in the
+  list), and at least one of the two. It may also take `principals` (principal IDs of
+  this config) and `methods` (only `["tools/call"]`). Keys that are present must all
+  hold. Names compare byte for byte. Globs, regular expressions and unknown keys make
+  the config invalid.
+- Any matching rule is a match. The first matching rule in config order is the one
+  recorded.
+- One invalid rule, a repeated `rule_id` on a route, or a principal that is not in the
+  config rejects the whole config. The server answers 422 and the proxy keeps its
+  previous config.
+- To remove the rules, PUT the route without `policy`. A `policy` with an empty `rules`
+  list is invalid.
+- The limit of 64 rules per route is a proposal that is not yet confirmed. How much
+  rules add to the time of a call is not measured.
+
+**Reading the result.** The start record of a matching `tools/call` carries
+`decision: {"kind": "would_deny", "rule_id": "..."}`. It never carries the tool name
+or any argument. A start that no rule matched has `decision: null`. The server query
+returns the field and accepts two filters, `decision_rule=<rule_id>` and
+`has_decision=true` or `false`:
+
+```sh
+curl --cert host.crt --key host.key --cacert host-ca.crt \
+  -H "Authorization: Bearer $(cat read.token)" \
+  "https://lodeline-server.example.internal:8443/v1/proxy-invocations?proxy_id=px-example-01&method=tools/call&decision_rule=no-delete"
+```
+
+The console is read-only and may not show the decision yet. The management audit
+(`lodeline-server proxy audit`) records the rule IDs and `enforcement` of each route
+that has a policy when you PUT a config, not the `match` contents.
+
+**Upgrade order.** Upgrade the server first, then every proxy, and only then add
+rules. Nothing checks this for you yet.
+
+- An older proxy rejects a config that has `policy` as an unknown field and keeps its
+  last config until `config_ttl_seconds` runs out. After that it forwards nothing
+  (section 10).
+- An older server refuses a start record that carries `decision` as invalid.
+
+**What a rule cannot see.** A missing decision is not proof that a call did not
+happen, and it is not an approval.
+
+- A client that does not go through this proxy is not seen: a direct connection to the
+  upstream, another route, or another proxy.
+- Only `tools/call` can match. Other methods never carry a decision.
+- Rules do not read arguments or results, so a rule cannot match on what a call
+  contains.
+- A rule applies only after the proxy has fetched and applied the config that holds
+  it. Calls before that carry no decision.
+- A call that was recorded but not yet delivered to the server does not appear in the
+  query until it arrives.
 
 ---
 

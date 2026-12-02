@@ -7,6 +7,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+### Added
+
+- A proxy route in the config PUT can list would-deny rules. A rule that matches a `tools/call` is recorded on that call's start event and shown by the server query (`decision`, with the `decision_rule` and `has_decision` filters). A rule records and does not block, delay or change the call. Upgrade the server first, then the proxies, then add rules.
+
 ### Changed
 
 - A usage error of `lodeline`, `lodeline-sender`, `lodeline-server`, `lodeline-sign`, `lodeline-hook` and `lodeline-proxy-loadgen` no longer repeats the argument that caused it: the message names the command and points to its `--help`, like the one from `lodeline-proxy`. Exit codes, `--help` and `--version` are unchanged. `lodeline-mcp --print-config` no longer repeats an unknown client name, and `lodeline-sender enroll` no longer prints the path of an enrollment file it cannot read.
