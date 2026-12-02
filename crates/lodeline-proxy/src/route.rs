@@ -17,10 +17,12 @@ use tokio::sync::Semaphore;
 
 use lodeline_proxy_api::config::ActorKind as ConfigActorKind;
 use lodeline_proxy_api::event::{Actor, ActorKind, AuthenticationMethod, EvidenceSource};
+use lodeline_proxy_api::policy::RoutePolicy;
 
 use crate::boot_clock::{system_boot_clock, BootClock, BootInstant};
 use crate::bootstrap::{normalize_origin, split_host_port, Credential};
 use crate::limits::{Limits, RemoteLimits};
+use crate::policy::CompiledPolicy;
 use crate::upstream_pool::UpstreamPool;
 
 /// One principal as the later config slice will describe it. The token itself
@@ -93,6 +95,8 @@ pub struct RouteSpec {
     /// `None` outside a config sync (tests, local tables): such calls feed no
     /// inventory.
     pub scope: Option<RouteScope>,
+    /// Would-deny rules, compiled into the route at build (control-plane.md 6.1a).
+    pub policy: Option<RoutePolicy>,
 }
 
 /// The inventory scope of a route, fixed in the route table it was built into
@@ -185,6 +189,7 @@ pub struct Route {
     pub(crate) scope: Option<Arc<RouteScope>>,
     pub(crate) binding: Arc<Binding>,
     pub(crate) upstream_pool: Arc<UpstreamPool>,
+    policy: Option<CompiledPolicy>,
 }
 
 impl std::fmt::Debug for Route {
@@ -242,6 +247,11 @@ impl Route {
     /// The session binding of this route (T-12b2).
     pub fn binding(&self) -> &Arc<Binding> {
         &self.binding
+    }
+
+    /// The would-deny rules of this route in this table, if it has any.
+    pub fn policy(&self) -> Option<&CompiledPolicy> {
+        self.policy.as_ref()
     }
 
     /// The inventory scope of this route, if it came from an applied config.
@@ -405,6 +415,7 @@ impl RouteTable {
                     scope: spec.scope.clone().map(Arc::new),
                     binding,
                     upstream_pool: Arc::default(),
+                    policy: spec.policy.as_ref().map(CompiledPolicy::compile),
                 },
             );
         }
@@ -698,6 +709,7 @@ mod tests {
             )],
             allowed_origins: vec![],
             allow_private_destination: false,
+            policy: None,
             limits: RemoteLimits::default(),
             scope: None,
         }

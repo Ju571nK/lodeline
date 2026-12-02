@@ -63,7 +63,7 @@ unsupported/approval-unavailable로 기록한다. allow로 대체하지 않는�
 
 - [x] S1: 계약과 문서(이 변경). config `policy`, start `decision`, ledger v4 열, 조회 필드와 필터, PUT 감사 문구와 schema 예.
 - [ ] S2: proxy-api DTO, schema, golden, 기존 config hash 불변 시험.
-- [ ] S3: proxy의 규칙 compile·평가·기록과 would-deny 전후 바이트 동일 차분 시험(S4와 병렬).
+- [x] S3: proxy의 규칙 compile·평가·기록과 would-deny 전후 바이트 동일 차분 시험(S4와 병렬).
 - [ ] S4: 서버 ingest, ledger v4, 조회, PUT 감사, e2e(S3와 병렬).
 - [ ] S5: 콘솔 표시(배지, 상세 줄, 필터). 읽기 전용이다.
 - [ ] S6: 안내 문서, 배포 순서(서버, proxy, 규칙), 우회 경계, loadgen A/B 수치(측정 전에는 속도를 주장하지 않는다).
