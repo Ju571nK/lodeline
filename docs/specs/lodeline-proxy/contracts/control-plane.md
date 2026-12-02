@@ -299,7 +299,7 @@ M-6: `upstream_url` **must not carry userinfo or a secret-bearing query or fragm
 
 ### 6.1a Route policy: would-deny rules (P2 slice 1, owner decisions 2026-12-02)
 
-Decided in [decisions.md](../decisions.md) "P2 slice 1 결정 (2026-12-02)" (D1 to D7, D9; wire items W1, W2, W6). **Slice 1 never refuses, delays or changes a call.** A rule only makes the proxy record that the call would have been denied. `mode` stays `"observe"`, and a rule whose `enforcement` is anything but `"would_deny"` is invalid. Nothing in this section is implemented yet.
+Decided in [decisions.md](../decisions.md) "P2 slice 1 결정 (2026-12-02)" (D1 to D7, D9; wire items W1, W2, W6). **Slice 1 never refuses, delays or changes a call.** A rule only makes the proxy record that the call would have been denied. `mode` stays `"observe"`, and a rule whose `enforcement` is anything but `"would_deny"` is invalid. The `lodeline-proxy-api` DTOs and validation exist (S2). The proxy and the server do not read or apply `policy` yet.
 
 ```text
 policy: { rules: [ { rule_id, effect: "deny", enforcement: "would_deny", match } ] }

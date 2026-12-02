@@ -24,6 +24,7 @@
 //! document (`last_update_error = validation_failed`) and keeps its previous
 //! config, so a server that emits N+1 before the proxies understand it causes a
 //! TTL expiry outage (fail closed). The reverse order is safe.
+//! A route omits `policy` (would-deny rules, [`crate::policy`]) when it has none.
 //! Routes omit `allow_private_destination` when false. Upgrade proxies before
 //! setting it true so they can parse the field.
 //!
@@ -63,6 +64,7 @@ use crate::canonical::canonical_json;
 use crate::error::ValidationError;
 use crate::helpers::check_len;
 use crate::origin::{normalize_origin, parse_upstream_url_with_policy};
+use crate::policy::RoutePolicy;
 use crate::scalar::{ConfigHash, Id, NonNegativeI64, PositiveI64, SchemaVersion, Timestamp};
 use crate::Validate;
 
@@ -93,9 +95,6 @@ const MAX_ORIGIN_LEN: usize = 256;
 pub const MAX_LIMIT_REQUEST_BYTES: i64 = 16 * 1024 * 1024;
 pub const MAX_LIMIT_RESPONSE_BYTES: i64 = 64 * 1024 * 1024;
 pub const MAX_LIMIT_TIMEOUT_SECONDS: i64 = 600;
-
-/// Rule maximum per route (control-plane 6.1a proposal, not yet confirmed).
-pub const MAX_POLICY_RULES_PER_ROUTE: usize = 64;
 
 /// Fields excluded from the hash (they change on every refresh).
 pub const HASH_EXCLUDED_FIELDS: [&str; 3] = ["issued_at", "expires_at", "ttl_seconds"];
@@ -285,6 +284,9 @@ wire_struct! {
         pub credential_ref: Id,
         #[serde(default, deserialize_with = "crate::helpers::present", skip_serializing_if = "Option::is_none")]
         pub limits: Option<ConfigLimits>,
+        /// Would-deny rules (control-plane 6.1a). Omitted when the route has none.
+        #[serde(default, deserialize_with = "crate::helpers::present", skip_serializing_if = "Option::is_none")]
+        pub policy: Option<RoutePolicy>,
     }
 }
 
@@ -302,6 +304,9 @@ wire_struct! {
         pub credential_scope_id: Id,
         #[serde(default, deserialize_with = "crate::helpers::present", skip_serializing_if = "Option::is_none")]
         pub limits: Option<ConfigLimits>,
+        /// Would-deny rules (control-plane 6.1a). Omitted when the route has none.
+        #[serde(default, deserialize_with = "crate::helpers::present", skip_serializing_if = "Option::is_none")]
+        pub policy: Option<RoutePolicy>,
     }
 }
 
@@ -309,11 +314,15 @@ fn validate_route_fields(
     upstream_url: &str,
     allow_private_destination: bool,
     limits: Option<&ConfigLimits>,
+    policy: Option<&RoutePolicy>,
 ) -> Result<(), ValidationError> {
     parse_upstream_url_with_policy(upstream_url, allow_private_destination)
         .map_err(ValidationError::new)?;
     if let Some(l) = limits {
         l.validate()?;
+    }
+    if let Some(p) = policy {
+        p.validate()?;
     }
     Ok(())
 }
@@ -324,6 +333,7 @@ impl Validate for RouteSpec {
             &self.upstream_url,
             self.allow_private_destination,
             self.limits.as_ref(),
+            self.policy.as_ref(),
         )
     }
 }
@@ -334,6 +344,7 @@ impl Validate for ConfigRoute {
             &self.upstream_url,
             self.allow_private_destination,
             self.limits.as_ref(),
+            self.policy.as_ref(),
         )
     }
 }
@@ -342,6 +353,7 @@ impl Validate for ConfigRoute {
 struct RouteView<'a> {
     route_id: &'a Id,
     upstream_id: &'a Id,
+    policy: Option<&'a RoutePolicy>,
 }
 
 /// Rules over the whole document, shared by [`ConfigSpec`] and [`ProxyConfig`].
@@ -413,6 +425,16 @@ fn validate_body(
             ));
         }
     }
+    for route in routes {
+        if let Some(policy) = route.policy {
+            let allowed: HashSet<&str> = principals
+                .iter()
+                .filter(|p| p.routes.iter().any(|r| r == route.route_id))
+                .map(|p| p.principal_id.as_str())
+                .collect();
+            policy.check_principals(&allowed)?;
+        }
+    }
     Ok(())
 }
 
@@ -482,6 +504,7 @@ impl ConfigSpec {
                     allow_private_destination: r.allow_private_destination,
                     credential_ref: r.credential_ref.clone(),
                     limits: r.limits.clone(),
+                    policy: r.policy.clone(),
                 })
             })
             .collect::<Result<Vec<_>, ValidationError>>()?;
@@ -515,6 +538,7 @@ impl Validate for ConfigSpec {
             .map(|r| RouteView {
                 route_id: &r.route_id,
                 upstream_id: &r.upstream_id,
+                policy: r.policy.as_ref(),
             })
             .collect();
         validate_body(
@@ -562,6 +586,7 @@ impl Validate for ProxyConfig {
             .map(|r| RouteView {
                 route_id: &r.route_id,
                 upstream_id: &r.upstream_id,
+                policy: r.policy.as_ref(),
             })
             .collect();
         validate_body(
@@ -621,6 +646,7 @@ no_rules!(PutConfigRequest);
 mod tests {
     use super::*;
     use crate::parse::{parse_config, parse_config_put};
+    use crate::policy::MAX_POLICY_RULES_PER_ROUTE;
     use serde_json::{json, Value};
 
     const V1: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -1441,5 +1467,23 @@ mod tests {
             "enforcement": "would_deny", "match": {"tools": ["CANARY-SECRET"], "x": 1}}]));
         let e = parse_config_put(&put(spec_with_policy(policy))).unwrap_err();
         assert!(!format!("{e:?}{e}").contains("CANARY"));
+    }
+    #[test]
+    fn validate_is_recursive_into_a_hand_built_policy() {
+        let good =
+            parse_config(&bytes(&full_with_policy(with_rules(json!([rule("r1")]))))).unwrap();
+        assert!(good.validate().is_ok());
+        let mut empty = good.clone();
+        empty.routes[0].policy = Some(RoutePolicy { rules: vec![] });
+        assert!(empty.validate().is_err());
+        let mut dup = good.clone();
+        let first = dup.routes[0].policy.as_ref().unwrap().rules[0].clone();
+        dup.routes[0].policy.as_mut().unwrap().rules.push(first);
+        assert!(dup.validate().is_err());
+        let mut no_tools = good;
+        no_tools.routes[0].policy.as_mut().unwrap().rules[0]
+            .r#match
+            .tools = None;
+        assert!(no_tools.validate().is_err());
     }
 }
