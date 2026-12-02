@@ -44,7 +44,7 @@ fn guard<T: CommandFactory>(e: clap::Error, args: &[OsString]) -> clap::Error {
         e.kind(),
         format!(
             "{path}: invalid arguments (not echoed, they may hold a token). \
-             Run `{path} --help`"
+             Run `{path} --help`\n"
         ),
     )
 }
