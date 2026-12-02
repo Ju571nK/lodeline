@@ -26,7 +26,7 @@
 - [ledger-and-query.md](contracts/ledger-and-query.md): L2의 예약된 `null`이던 `decision`에 의미를 주고(새 이벤트 없음), 열 `decision_kind`·`decision_rule`과 색인(schema version 4), 조회 필드 `decision`과 필터 `decision_rule`·`has_decision`.
 - 다루지 않은 것: fleet API 계약(`docs/specs/fleet-api/contract.md`)은 proxy 조회를 정의하지 않으므로 바꾸지 않았다. 콘솔 표시(W7)의 wire는 ledger-and-query의 조회 DTO가 정한다. 콘솔, 안내 문서(`install-proxy.md`), spec.md의 PX-017~020 문구는 S5·S6 이후에 맞춘다.
 - 다음: S2 proxy-api DTO와 golden(M), 그 뒤 S3 proxy와 S4 서버를 병렬로. 슬라이스 2 순서는 [plan.md](plan.md) P2 절에 있다.
-- 확인하지 않은 것: 어떤 속도 수치도 없다. 재시작 전 행의 `decision` 열을 다시 투영으로 채울지는 [OPEN](contracts/ledger-and-query.md)이다.
+- 확인하지 않은 것: 어떤 속도 수치도 없다. migration 전에 투영된 행의 `decision` 열을 다시 투영으로 채울지는 [OPEN](contracts/ledger-and-query.md)이다.
 
 ## 2026-11-28 소유자 결정 기록과 Q3·Q10 닫기 (`docs/proxy-owner-decisions`)
 
