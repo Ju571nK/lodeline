@@ -246,6 +246,10 @@ Linux는 writeback 오류를 한 번만 보고하고 page를 clean으로 표시�
 | Q1 | 사설망 upstream | route는 route별 boolean `allow_private_destination`(기본 false)이 명시적으로 true일 때만 사설망 upstream에 닿을 수 있다. 값은 proxy config PUT으로 정하고 감사에 기록한다. loopback, link-local, 클라우드 metadata 주소는 이 값이 true여도 계속 거절한다. 구현은 별도 PR에서 다른 담당자가 한다. 구현 전까지 원격 config의 이 값은 항상 false다([execution.md](execution.md) "현재 상태") |
 | Q3 | observe 모드의 장애 처리 | observe 모드는 fail closed를 유지한다. audit spool이 가득 차면 503, config TTL이 지나면 전달하지 않고, 재시작 뒤에는 config를 새로 받기 전까지 아무것도 전달하지 않는다. 운영자 안내는 [install-proxy.md](../../install-proxy.md) "Observe mode still refuses sometimes"에 적었다 |
 | Q10 | 프로토콜 거절 응답 | 지금의 동작이 계약이다. `initialize` 뒤 `MCP-Protocol-Version` 헤더 누락 또는 알려진 구버전 값은 HTTP 400과 빈 body이고 upstream 호출은 0회이며 감사는 `protocol_error`/`not_sent`에 저장되는 reason이 없다. JSON-RPC batch는 HTTP 400과 JSON-RPC `-32600` "Invalid Request", id null, `data` 없음이고 upstream 호출은 0회다. 새 reason kind는 만들지 않는다. 시험: `crates/lodeline-proxy/tests/mcp_relay.rs`의 `batch_refusal_is_a_fixed_invalid_request`, `missing_or_legacy_version_header_after_initialize_is_an_empty_400`, `crates/lodeline-proxy/src/invocation_sink.rs`의 `a_version_header_refusal_is_stored_as_protocol_error_not_sent_without_a_reason` |
+| Q4 | 인증서 서명 (2026-12-02) | 운영자는 [install-proxy.md](../../install-proxy.md)가 보이는 대로 `openssl`로 proxy 인증서에 서명한다. CSR 경로 `POST /v1/proxies/{id}/csr`와 서명 명령은 만들지 않는다. |
+| Q5 | AWS 재실행과 성능 목표 (2026-12-02) | 기존 구성(t4g.small, AL2023)의 AWS 재실행은 끝났다. Rocky 9 4 vCPU 호스트와 성능 목표는 AWS 요금제가 유료가 될 때까지 보류한다. 그때까지 proxy의 성능은 측정하지 않은 것으로 적는다 |
+| Q6 | 공개 HTTPS (2026-12-02) | 지금은 공개 HTTPS run(D2)을 하지 않는다. loopback HTTPS와 사설망 run만 했고, 문서는 공개 HTTPS가 시험되지 않았다고 적는다 |
+| Q7 | SELinux 도메인 (2026-12-02) | proxy는 Rocky 9에서 SELinux 도메인 없이 unconfined로 낸다. 도메인은 4 vCPU Rocky 9 호스트가 생긴 뒤 다시 정한다 |
 | 방향 | proxy의 단계 | 먼저 모두 관찰하고, 데이터를 믿을 수 있게 된 뒤 규칙 하나씩 enforce한다. 첫 proxy 릴리스는 observe 전용이다. P2의 enforce는 규칙마다 opt-in이고 기본은 꺼짐이며 운영자가 쓴 규칙만 쓴다. 어떤 규칙이든 enforce 전에 would-deny 기록을 먼저 남긴다(`lodeline-hook --enforce`와 같은 틀) |
 
 방향의 계획 범위. 새 필드나 reason kind가 필요한 항목은 각각 소유자 승인을 따로 받는다.
