@@ -12,8 +12,9 @@ use crate::helpers::check_len;
 use crate::scalar::Id;
 use crate::Validate;
 
-/// Rule maximum per route. A proposal in control-plane.md 6.1a, not yet confirmed.
-pub const MAX_POLICY_RULES_PER_ROUTE: usize = 64;
+/// Rule maximum per route, decided in control-plane.md 6.1a. A bound may be
+/// raised and is never lowered.
+pub const MAX_POLICY_RULES_PER_ROUTE: usize = 256;
 
 /// Entries in one `tools` or `tools_except` list.
 pub const MAX_POLICY_TOOLS_PER_LIST: usize = 1024;

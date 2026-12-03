@@ -280,6 +280,8 @@ Q9(뒤 항목의 순서)는 정하지 않았다. 순서를 기록하지 않는�
 
 새 wire와 schema 항목 W1 `routes[].policy`(없으면 생략해 기존 config hash는 그대로), W2 닫힌 `match`와 route당 규칙 상한, W3 start의 `decision`, W4 ledger 열, W5 조회 필드 `decision`과 필터 `decision_rule`, `has_decision`, W6 PUT 감사 기록, W7 콘솔 표시를 소유자가 승인했다. 그 밖의 필드, reason, enum 값, 열은 승인하지 않았다. route당 규칙 상한은 64를 제안하지만 아직 정하지 않았고 측정하지 않았다.
 
+2026-12-03: 소유자가 "64보다 위로도 가능하게"라고 해서 route당 규칙 상한을 256으로 정했다(route 수 상한과 같은 수). 64에서 올린 것이고 다시 낮추지 않는다(contracts/control-plane.md 6.1a). 규칙 매칭 속도는 여전히 측정하지 않았다.
+
 슬라이스 2(규칙별 enforce)는 지금 기록하고 나중에 적용한다. 슬라이스 1의 관찰 기간 뒤 소유자가 데이터를 보고 시작한다.
 
 | # | 항목 | 결정 |
