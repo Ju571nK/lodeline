@@ -824,11 +824,11 @@ async fn invalid_policies_are_422_and_store_nothing() {
     let fx = Fx::new().await;
     let a = proxy(&fx, "pxa").await;
     let good = |id: &str| rule(id, "would_deny", serde_json::json!({"tools": ["x"]}));
-    let many: Vec<serde_json::Value> = (0..65).map(|i| good(&format!("r{i}"))).collect();
+    let many: Vec<serde_json::Value> = (0..257).map(|i| good(&format!("r{i}"))).collect();
     let cases: Vec<(&str, Vec<serde_json::Value>)> = vec![
         ("empty rules", vec![]),
         ("duplicate rule_id", vec![good("dup"), good("dup")]),
-        ("65 rules", many),
+        ("257 rules", many),
         (
             "enforcement deny",
             vec![rule(
@@ -1043,6 +1043,37 @@ async fn one_rule_at_every_list_bound_fits_the_put_cap_and_two_do_not() {
     assert_eq!(r.status, 413);
     assert!(fx.ctx.store.config("pxa").is_none());
     let r = put(&fx, "pxa", Some(T_CFG), &one).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(fx.ctx.store.config("pxa").unwrap().config.revision.get(), 1);
+}
+
+#[tokio::test]
+async fn the_rule_limit_is_256_per_route_and_256_short_rules_fit_the_put_cap() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    let rules = |n: usize| -> Vec<serde_json::Value> {
+        (0..n)
+            .map(|i| {
+                rule(
+                    &format!("rule-{i}"),
+                    "would_deny",
+                    serde_json::json!({"tools": ["delete_file", "drop_table", "send_email", "run_shell"]}),
+                )
+            })
+            .collect()
+    };
+    let over = put_body(0, &with_policy(spec("pxa", "tok-a"), rules(257)));
+    let r = put(&fx, "pxa", Some(T_CFG), &over).await;
+    assert_eq!((r.status, r.code().as_str()), (422, "semantic_invalid"));
+    assert!(fx.ctx.store.config("pxa").is_none());
+
+    let at_limit = put_body(0, &with_policy(spec("pxa", "tok-a"), rules(256)));
+    assert!(
+        at_limit.len() < 1024 * 1024,
+        "256 rules are {} bytes",
+        at_limit.len()
+    );
+    let r = put(&fx, "pxa", Some(T_CFG), &at_limit).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     assert_eq!(fx.ctx.store.config("pxa").unwrap().config.revision.get(), 1);
 }
