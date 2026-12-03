@@ -9,6 +9,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use lodeline_proxy_api::is_valid_tool_name;
 use serde::de::{self, Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -23,9 +24,6 @@ const LEGACY_VERSIONS: [&str; 3] = ["2024-11-05", "2025-03-26", "2025-06-18"];
 /// A request id longer than this is malformed. Ids are echoed and matched, so
 /// they must be small. // OPEN: not in D-04.
 pub const MAX_ID_BYTES: usize = 256;
-
-/// Tool name bounds. // OPEN: the contract only says "unparseable name".
-pub const MAX_TOOL_NAME_BYTES: usize = 256;
 
 // ---------------------------------------------------------------- request id
 
@@ -118,7 +116,7 @@ pub struct ToolName(String);
 
 impl ToolName {
     pub fn parse(s: &str) -> Option<ToolName> {
-        if s.is_empty() || s.len() > MAX_TOOL_NAME_BYTES || s.chars().any(|c| c.is_control()) {
+        if !is_valid_tool_name(s) {
             return None;
         }
         Some(ToolName(s.to_string()))
@@ -532,6 +530,7 @@ pub fn classify(body: &[u8], header: HeaderVersion) -> Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lodeline_proxy_api::MAX_TOOL_NAME_BYTES;
 
     fn c(body: &str) -> Message {
         classify(body.as_bytes(), HeaderVersion::Absent)

@@ -1566,12 +1566,12 @@ mod tests {
 
     #[test]
     fn principals_in_a_match_hold_at_most_the_principal_maximum() {
-        let with = |n: usize| -> PolicyMatch {
+        let parsed = |n: usize| {
             let ids: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
-            serde_json::from_value(json!({"tools": ["a"], "principals": ids})).unwrap()
+            serde_json::from_value::<PolicyMatch>(json!({"tools": ["a"], "principals": ids}))
         };
-        assert!(with(MAX_PRINCIPALS).validate().is_ok());
-        assert!(with(MAX_PRINCIPALS + 1).validate().is_err());
+        assert!(parsed(MAX_PRINCIPALS).is_ok());
+        assert!(parsed(MAX_PRINCIPALS + 1).is_err());
     }
 
     #[test]

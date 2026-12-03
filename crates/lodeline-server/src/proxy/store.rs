@@ -780,7 +780,7 @@ mod tests {
             std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
             let err = ProxyStore::open(&path).err().expect(label);
             assert!(
-                format!("{err:#}").contains("invalid stored config"),
+                format!("{err:#}").contains("parse proxy state JSON"),
                 "{label}: {err:#}"
             );
         }

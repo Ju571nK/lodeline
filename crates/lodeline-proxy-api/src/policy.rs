@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use crate::config::MAX_PRINCIPALS;
 use crate::error::ValidationError;
 use crate::helpers::check_len;
 use crate::scalar::Id;
@@ -19,6 +20,12 @@ pub const MAX_POLICY_TOOLS_PER_LIST: usize = 1024;
 
 /// Bytes in one tool name, in a rule and in a call.
 pub const MAX_TOOL_NAME_BYTES: usize = 256;
+
+/// A tool name the proxy can parse from a call: 1 to [`MAX_TOOL_NAME_BYTES`]
+/// bytes and no control character. A rule entry outside this can never match.
+pub fn is_valid_tool_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= MAX_TOOL_NAME_BYTES && !name.chars().any(char::is_control)
+}
 
 /// The only effect in slice 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -69,30 +76,67 @@ impl Validate for PolicyMatch {
         if self.tools.is_none() && self.tools_except.is_none() {
             return Err(ValidationError::new("match needs tools or tools_except"));
         }
-        let non_empty = |present: bool, len: usize, what: &str| {
-            if present && len == 0 {
-                return Err(ValidationError::new(format!(
-                    "match {what} must not be empty"
-                )));
-            }
-            Ok(())
-        };
-        non_empty(
-            self.tools.is_some(),
-            self.tools.as_ref().map_or(0, Vec::len),
-            "tools",
-        )?;
-        non_empty(
-            self.tools_except.is_some(),
-            self.tools_except.as_ref().map_or(0, Vec::len),
-            "tools_except",
-        )?;
-        non_empty(
-            self.principals.is_some(),
-            self.principals.as_ref().map_or(0, Vec::len),
-            "principals",
-        )
+        if let Some(tools) = &self.tools {
+            check_entries(
+                "tools",
+                tools.iter().map(String::as_str),
+                MAX_POLICY_TOOLS_PER_LIST,
+                is_valid_tool_name,
+            )?;
+        }
+        if let Some(tools) = &self.tools_except {
+            check_entries(
+                "tools_except",
+                tools.iter().map(String::as_str),
+                MAX_POLICY_TOOLS_PER_LIST,
+                is_valid_tool_name,
+            )?;
+        }
+        if let Some(principals) = &self.principals {
+            check_entries(
+                "principals",
+                principals.iter().map(Id::as_str),
+                MAX_PRINCIPALS,
+                |_| true,
+            )?;
+        }
+        Ok(())
     }
+}
+
+/// One list of a match: not empty, at most `max` entries, each of the right
+/// shape, none repeated. Messages are fixed and never echo an entry.
+fn check_entries<'a>(
+    what: &str,
+    entries: impl ExactSizeIterator<Item = &'a str>,
+    max: usize,
+    well_formed: fn(&str) -> bool,
+) -> Result<(), ValidationError> {
+    let len = entries.len();
+    if len == 0 {
+        return Err(ValidationError::new(format!(
+            "match {what} must not be empty"
+        )));
+    }
+    if len > max {
+        return Err(ValidationError::limit(format!(
+            "match {what} holds at most {max} entries"
+        )));
+    }
+    let mut seen = HashSet::with_capacity(len);
+    for entry in entries {
+        if !well_formed(entry) {
+            return Err(ValidationError::new(format!(
+                "match {what} holds an invalid entry"
+            )));
+        }
+        if !seen.insert(entry) {
+            return Err(ValidationError::new(format!(
+                "match {what} must not repeat an entry"
+            )));
+        }
+    }
+    Ok(())
 }
 
 wire_struct! {
