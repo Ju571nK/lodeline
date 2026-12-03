@@ -448,8 +448,9 @@ Add `policy` to a route in the same config PUT as the rest of the config:
   and fits. A second rule at the same bounds does not.
 - To remove the rules, PUT the route without `policy`. A `policy` with an empty `rules`
   list is invalid.
-- The limit of 64 rules per route is a proposal that is not yet confirmed. How much
-  rules add to the time of a call is not measured.
+- A route holds at most 256 rules; 257 are refused with 422. The limit was 64 before
+  the version that raised it. How much rules add to the time of a call is not measured.
+  The 1 MiB body cap can be reached before 256 rules when the tool lists are long.
 - A bound may be raised in a later version and is never lowered. A server refuses to start
   with a stored config over a bound it enforces, and a proxy older than a raise rejects a
   config over its own bound. After a raise, upgrade the server, then every proxy, before
@@ -480,6 +481,12 @@ rules. Nothing checks this for you yet.
   last config until `config_ttl_seconds` runs out. After that it forwards nothing
   (section 10).
 - An older server refuses a start record that carries `decision` as invalid.
+
+**More than 64 rules on a route.** A 0.24.1 proxy rejects a config that has more than 64
+rules on a route, and a 0.24.1 server rejects it on PUT. Upgrade the server, then every
+proxy, before you put more than 64 rules on a route. To roll back below this version,
+first cut every route back to 64 rules or fewer, because a server refuses to start with a
+stored config it rejects.
 
 **Upgrading from 0.24.1.** The list bounds above are new. The server checks every stored
 config when it starts, so a config that 0.24.1 accepted and the new bounds reject stops

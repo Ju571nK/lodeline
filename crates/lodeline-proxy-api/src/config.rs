@@ -1282,11 +1282,11 @@ mod tests {
 
     #[test]
     fn rule_maximum_is_one_named_const() {
-        assert_eq!(MAX_POLICY_RULES_PER_ROUTE, 64);
+        assert_eq!(MAX_POLICY_RULES_PER_ROUTE, 256);
         let rules =
             |n: usize| Value::Array((0..n).map(|i| rule(&format!("r{i}"))).collect::<Vec<_>>());
-        assert!(parse_config_put(&put(spec_with_policy(with_rules(rules(64))))).is_ok());
-        rejects(spec_with_policy(with_rules(rules(65))));
+        assert!(parse_config_put(&put(spec_with_policy(with_rules(rules(256))))).is_ok());
+        rejects(spec_with_policy(with_rules(rules(257))));
     }
 
     #[test]
