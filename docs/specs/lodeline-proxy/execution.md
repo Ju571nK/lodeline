@@ -1754,3 +1754,9 @@ The check reads each package and fails on a live `/etc/lodeline/proxy.yaml`, a m
 - [support-matrix.md](support-matrix.md) 4절 Rocky 9 행에 Q5·Q7 결정을 덧붙였다.
 - `packaging/systemd/lodeline-proxy.service`의 주석은 이미 unconfined라고 적고 있어 바꾸지 않았다.
 - [validation.md](validation.md)의 기록 표는 건드리지 않았다.
+
+## 2026-12-03 Bound the lists in a would-deny match (`fix/proxy-policy-bounds`)
+
+A review of the 64 rules per route proposal found that the lists inside a rule had no bounds. `PolicyMatch` now refuses a tool name that is empty, longer than 256 bytes or holds a control character, more than 1024 entries in `tools` or in `tools_except`, more than `MAX_PRINCIPALS` entries in `principals`, and a repeated entry in any of the three lists. The tool name rule is one function in `lodeline-proxy-api` that the proxy's call parser also uses, so a rule entry that can never match a call cannot be stored. A violation rejects the whole config like the other rules: 422 `semantic_invalid` on PUT, and the proxy keeps its last config.
+
+The server reads and checks every stored config when it starts, and the wire types check on read, so a stored config over a new bound stops the server with an error that contains `parse proxy state JSON`. There is no lenient start. The upgrade step is in the CHANGELOG and in `install-proxy.md` section 7.1, with a `jq` command that finds the rules to fix, and the same section now gives the steps to roll the server back below 0.24.1 (PUT every config without `policy`, confirm the apply, restore the ledger backup). The contract 6.1a states that a bound may be raised and is never lowered. One rule with every list at its bound is 943,517 bytes, under the 1 MiB PUT cap, and a second such rule does not fit (test `one_rule_at_every_list_bound_fits_the_put_cap_and_two_do_not`). The 64 rule limit stays a proposal and the speed of rule matching stays unmeasured.
