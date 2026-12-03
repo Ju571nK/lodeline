@@ -11,7 +11,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Changed
 
-- A proxy route's would-deny rules now have list bounds. A tool name in `tools` or `tools_except` is 1 to 256 bytes with no control character, `tools` and `tools_except` hold at most 1024 names each, `principals` holds at most 1024 IDs, and no list repeats an entry. A config outside these bounds is refused on PUT with 422 `semantic_invalid`, and a proxy keeps its last config. The install guide also names the proxy state and ledger files, says how to roll the server back below 0.24.1, and says that a bound may be raised in a later version and is never lowered.
+- A proxy route's would-deny rules now have list bounds. A tool name in `tools` or `tools_except` is 1 to 256 bytes with no control character, `tools` and `tools_except` hold at most 1024 names each, `principals` holds at most 1024 IDs, and no list repeats an entry. A config outside these bounds is refused on PUT with 422 `semantic_invalid`, and a proxy keeps its last config. The install guide also names the proxy state and ledger files, says how to roll the server back below 0.24.1, and says that a bound may be raised in a later version and is never lowered. (#841)
 
 ## [0.24.1] - 2026-12-02
 
