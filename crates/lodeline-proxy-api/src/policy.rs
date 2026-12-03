@@ -14,6 +14,12 @@ use crate::Validate;
 /// Rule maximum per route. A proposal in control-plane.md 6.1a, not yet confirmed.
 pub const MAX_POLICY_RULES_PER_ROUTE: usize = 64;
 
+/// Entries in one `tools` or `tools_except` list.
+pub const MAX_POLICY_TOOLS_PER_LIST: usize = 1024;
+
+/// Bytes in one tool name, in a rule and in a call.
+pub const MAX_TOOL_NAME_BYTES: usize = 256;
+
 /// The only effect in slice 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

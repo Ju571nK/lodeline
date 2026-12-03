@@ -646,7 +646,9 @@ no_rules!(PutConfigRequest);
 mod tests {
     use super::*;
     use crate::parse::{parse_config, parse_config_put};
-    use crate::policy::MAX_POLICY_RULES_PER_ROUTE;
+    use crate::policy::{
+        PolicyMatch, MAX_POLICY_RULES_PER_ROUTE, MAX_POLICY_TOOLS_PER_LIST, MAX_TOOL_NAME_BYTES,
+    };
     use serde_json::{json, Value};
 
     const V1: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -1485,5 +1487,103 @@ mod tests {
             .r#match
             .tools = None;
         assert!(no_tools.validate().is_err());
+    }
+    fn match_rules(m: Value) -> Value {
+        with_rules(json!([{"rule_id": "r1", "effect": "deny",
+            "enforcement": "would_deny", "match": m}]))
+    }
+
+    fn accepted_in_both_dtos(policy: Value) -> bool {
+        parse_config_put(&put(spec_with_policy(policy.clone()))).is_ok()
+            && parse_config(&bytes(&full_with_policy(policy))).is_ok()
+    }
+
+    fn refused_in_both_dtos(policy: Value) -> bool {
+        parse_config_put(&put(spec_with_policy(policy.clone()))).is_err()
+            && parse_config(&bytes(&full_with_policy(policy))).is_err()
+    }
+
+    fn names(n: usize) -> Vec<Value> {
+        (0..n).map(|i| json!(format!("tool-{i}"))).collect()
+    }
+
+    #[test]
+    fn a_tool_name_in_a_match_is_one_to_256_bytes_without_a_control_character() {
+        assert_eq!(MAX_TOOL_NAME_BYTES, 256);
+        let accepted = [
+            "a".to_string(),
+            "a".repeat(256),
+            "\u{e9}".repeat(128),
+            "a b".to_string(),
+        ];
+        let refused = [
+            String::new(),
+            "a".repeat(257),
+            "\u{e9}".repeat(129),
+            "a\nb".to_string(),
+            "a\u{0}b".to_string(),
+            "a\u{7f}b".to_string(),
+            "\u{85}".to_string(),
+        ];
+        for key in ["tools", "tools_except"] {
+            for name in &accepted {
+                let policy = match_rules(json!({ key: [name] }));
+                assert!(accepted_in_both_dtos(policy), "{key} {} bytes", name.len());
+            }
+            for name in &refused {
+                let policy = match_rules(json!({ key: [name] }));
+                assert!(refused_in_both_dtos(policy), "{key} {name:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn tools_and_tools_except_hold_at_most_1024_entries_each() {
+        assert_eq!(MAX_POLICY_TOOLS_PER_LIST, 1024);
+        for key in ["tools", "tools_except"] {
+            let at = match_rules(json!({ key: names(1024) }));
+            assert!(accepted_in_both_dtos(at), "{key} at 1024");
+            let over = match_rules(json!({ key: names(1025) }));
+            assert!(refused_in_both_dtos(over), "{key} at 1025");
+        }
+    }
+
+    #[test]
+    fn no_list_in_a_match_repeats_an_entry() {
+        for key in ["tools", "tools_except"] {
+            let twice = match_rules(json!({ key: ["a", "b", "a"] }));
+            assert!(refused_in_both_dtos(twice), "{key} repeated");
+        }
+        let twice = match_rules(json!({"tools": ["a"], "principals": ["claude", "claude"]}));
+        assert!(refused_in_both_dtos(twice), "principals repeated");
+        let once = match_rules(json!({"tools": ["a"], "tools_except": ["a"],
+            "principals": ["claude"]}));
+        assert!(
+            accepted_in_both_dtos(once),
+            "one name in two lists is not a repeat"
+        );
+    }
+
+    #[test]
+    fn principals_in_a_match_hold_at_most_the_principal_maximum() {
+        let with = |n: usize| -> PolicyMatch {
+            let ids: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
+            serde_json::from_value(json!({"tools": ["a"], "principals": ids})).unwrap()
+        };
+        assert!(with(MAX_PRINCIPALS).validate().is_ok());
+        assert!(with(MAX_PRINCIPALS + 1).validate().is_err());
+    }
+
+    #[test]
+    fn bound_errors_do_not_echo_the_tool_name() {
+        let long = format!("CANARY-{}", "x".repeat(300));
+        for policy in [
+            match_rules(json!({"tools": [long]})),
+            match_rules(json!({"tools": ["CANARY-dup", "CANARY-dup"]})),
+            match_rules(json!({"tools_except": ["CANARY\n"]})),
+        ] {
+            let e = parse_config_put(&put(spec_with_policy(policy))).unwrap_err();
+            assert!(!format!("{e:?}{e}").contains("CANARY"));
+        }
     }
 }
