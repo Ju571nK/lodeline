@@ -524,7 +524,15 @@ mod tests {
 
     pub(crate) fn sample_config(id: &str, revision: u64) -> ProxyConfig {
         parse_config(
-            serde_json::to_vec(&json!({
+            serde_json::to_vec(&sample_config_value(id, revision))
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap()
+    }
+
+    fn sample_config_value(id: &str, revision: u64) -> serde_json::Value {
+        json!({
                 "schema_version": 1, "mode": "observe",
                 "proxy_id": id, "revision": revision,
                 "issued_at": "2026-10-11T00:00:00Z", "expires_at": "2026-10-11T00:05:00Z",
@@ -537,11 +545,7 @@ mod tests {
                     "credential_scope_id": "cs-00000000000000000000000000000001"}],
                 "principals": [{"principal_id": "p", "routes": ["r1"], "verifiers": [
                     {"key_id": "k1", "verifier": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}],
-            }))
-            .unwrap()
-            .as_slice(),
-        )
-        .unwrap()
+        })
     }
 
     fn entry_with(id: &str, rev: u64) -> ProxyEntry {
@@ -718,5 +722,67 @@ mod tests {
         let l = d.path().join("link.json");
         std::os::unix::fs::symlink(&p, &l).unwrap();
         assert!(ProxyStore::open(&l).is_err());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_stored_config_that_breaks_a_policy_bound_refuses_boot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("proxy-state.json");
+        let mut value = sample_config_value("a", 1);
+        let tools: Vec<String> = (0..1024).map(|i| format!("t{i}")).collect();
+        value["routes"][0]["policy"] = json!({"rules": [{"rule_id": "r1", "effect": "deny",
+            "enforcement": "would_deny", "match": {"tools": tools}}]});
+        let config = parse_config(&serde_json::to_vec(&value).unwrap()).unwrap();
+        let store = ProxyStore::open(&path).unwrap();
+        store
+            .begin()
+            .commit(
+                "a",
+                ProxyEntry {
+                    config: Some(StoredConfig {
+                        config_hash: config.config_hash().as_str().to_string(),
+                        config,
+                        updated_at: "2026-10-11T00:00:00Z".into(),
+                    }),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        drop(store);
+        let stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(
+            ProxyStore::open(&path).is_ok(),
+            "the file at the bound loads"
+        );
+
+        let tools_of = |file: &serde_json::Value| -> Vec<serde_json::Value> {
+            file["proxies"]["a"]["config"]["config"]["routes"][0]["policy"]["rules"][0]["match"]
+                ["tools"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let mut over_count = tools_of(&stored);
+        over_count.push(json!("one-more"));
+        let mut long_name = tools_of(&stored);
+        long_name[0] = json!("n".repeat(257));
+        let mut repeated = tools_of(&stored);
+        repeated[1] = repeated[0].clone();
+        for (label, tools) in [
+            ("1025 tools", over_count),
+            ("a 257 byte tool name", long_name),
+            ("a repeated tool", repeated),
+        ] {
+            let mut file = stored.clone();
+            file["proxies"]["a"]["config"]["config"]["routes"][0]["policy"]["rules"][0]["match"]
+                ["tools"] = serde_json::Value::Array(tools);
+            std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+            let err = ProxyStore::open(&path).err().expect(label);
+            assert!(
+                format!("{err:#}").contains("parse proxy state JSON"),
+                "{label}: {err:#}"
+            );
+        }
     }
 }

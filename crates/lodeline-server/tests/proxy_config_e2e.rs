@@ -913,6 +913,54 @@ async fn invalid_policies_are_422_and_store_nothing() {
                 r
             }],
         ),
+        (
+            "1025 tools",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools": tool_names(1025)}),
+            )],
+        ),
+        (
+            "1025 tools_except",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools_except": tool_names(1025)}),
+            )],
+        ),
+        (
+            "tool name of 257 bytes",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools": ["SECRET-".to_string() + &"n".repeat(250)]}),
+            )],
+        ),
+        (
+            "empty tool name",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools": ["SECRET-X", ""]}),
+            )],
+        ),
+        (
+            "repeated tool",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools": ["SECRET-X", "SECRET-X"]}),
+            )],
+        ),
+        (
+            "repeated principal",
+            vec![rule(
+                "SECRET-RULE",
+                "would_deny",
+                serde_json::json!({"tools": ["x"], "principals": ["claude", "claude"]}),
+            )],
+        ),
     ];
     let n_cases = cases.len();
     for (name, rules) in cases {
@@ -952,6 +1000,51 @@ async fn invalid_policies_are_422_and_store_nothing() {
     let body = with_policy(spec("pxa", "tok-a"), vec![good("ok")]);
     let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
     assert_eq!(r.status, 200);
+}
+
+fn tool_names(n: usize) -> Vec<String> {
+    (0..n).map(|i| format!("tool-{i}")).collect()
+}
+
+fn at_every_list_bound(rules: usize) -> serde_json::Value {
+    let long = |i: usize| format!("{i:0>256}");
+    let ids: Vec<String> = (0..1024).map(|i| format!("p{i:0>127}")).collect();
+    let mut body = spec("pxa", "tok-a");
+    body["principals"] = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            serde_json::json!({"principal_id": id, "routes": ["r1"],
+                "verifiers": [{"key_id": "k1", "verifier": verifier_for(&format!("tok-{i}"))}]})
+        })
+        .collect();
+    let one = |n: usize| {
+        let names: Vec<String> = (0..1024).map(|i| long(i + n * 2048)).collect();
+        let except: Vec<String> = (0..1024).map(|i| long(i + 1024 + n * 2048)).collect();
+        rule(
+            &format!("r{n}"),
+            "would_deny",
+            serde_json::json!({"tools": names, "tools_except": except, "principals": ids}),
+        )
+    };
+    with_policy(body, (0..rules).map(one).collect())
+}
+
+#[tokio::test]
+async fn one_rule_at_every_list_bound_fits_the_put_cap_and_two_do_not() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    let one = put_body(0, &at_every_list_bound(1));
+    assert!(one.len() < 1024 * 1024, "one rule is {} bytes", one.len());
+    let two = put_body(0, &at_every_list_bound(2));
+    assert!(two.len() > 1024 * 1024, "two rules are {} bytes", two.len());
+
+    let r = put(&fx, "pxa", Some(T_CFG), &two).await;
+    assert_eq!(r.status, 413);
+    assert!(fx.ctx.store.config("pxa").is_none());
+    let r = put(&fx, "pxa", Some(T_CFG), &one).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(fx.ctx.store.config("pxa").unwrap().config.revision.get(), 1);
 }
 
 #[tokio::test]

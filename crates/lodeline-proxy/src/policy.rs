@@ -196,15 +196,20 @@ mod tests {
             x ^= x << 17;
             x % n
         };
-        let names = ["a", "b", "c", "d", "e", "A", "a ", ""];
+        let names = ["a", "b", "c", "d", "e", "A", "a "];
         let principals = ["p1", "p2", "p3"];
         for round in 0..300 {
             let mut rules = Vec::new();
             for i in 0..=next(6) {
                 let pick = |next: &mut dyn FnMut(u64) -> u64| -> Vec<&str> {
-                    (0..=next(3))
-                        .map(|_| names[next(names.len() as u64) as usize])
-                        .collect()
+                    let mut picked: Vec<&str> = Vec::new();
+                    for _ in 0..=next(3) {
+                        let name = names[next(names.len() as u64) as usize];
+                        if !picked.contains(&name) {
+                            picked.push(name);
+                        }
+                    }
+                    picked
                 };
                 let mut m = serde_json::Map::new();
                 match next(3) {
@@ -216,9 +221,13 @@ mod tests {
                     }
                 }
                 if next(2) == 0 {
-                    let ps: Vec<&str> = (0..=next(2))
-                        .map(|_| principals[next(3) as usize])
-                        .collect();
+                    let mut ps: Vec<&str> = Vec::new();
+                    for _ in 0..=next(2) {
+                        let p = principals[next(3) as usize];
+                        if !ps.contains(&p) {
+                            ps.push(p);
+                        }
+                    }
                     m.insert("principals".into(), json!(ps));
                 }
                 rules.push(rule(&format!("r{i}"), Value::Object(m)));

@@ -223,6 +223,13 @@ proxy:
 - `config_ttl_seconds` is how long a proxy may keep using the config it fetched
   when it cannot reach the server (section 9). The proxy stops forwarding at that
   deadline.
+- `state_path` is the file that holds every stored proxy config and status. The default
+  is `proxy-state.json` in the folder of `registry_path`. The server reads and checks every
+  stored config when it starts, and one config it rejects stops it from starting
+  (section 7.1).
+- `ledger_path` is the event ledger, a SQLite file. The default is `proxy-ledger.sqlite` in
+  the folder of the effective `state_path`. A server older than 0.24.1 cannot open the
+  ledger that 0.24.1 migrated, so back it up before you upgrade (section 7.1).
 
 ### 5.1 Management tokens
 
@@ -424,15 +431,29 @@ Add `policy` to a route in the same config PUT as the rest of the config:
   that the route allows) and `methods` (`["tools/call"]` is the one value). Keys that are present must all
   hold. Names compare byte for byte. Globs, regular expressions and unknown keys make
   the config invalid.
+- A tool name in `tools` or `tools_except` is 1 to 256 bytes and has no control
+  character. That is the name length the proxy accepts in a call, so a longer or empty
+  name could never match and the config is refused.
+- `tools` and `tools_except` hold at most 1024 names each. `principals` holds at most
+  1024 IDs, the same as the principals of one config. No list repeats an entry. The same
+  name may appear once in `tools` and once in `tools_except`.
 - Any matching rule is a match. The first matching rule in config order is the one
   recorded.
-- One invalid rule, a repeated `rule_id` on a route, or a principal that the route does
-  not allow rejects the whole config. The server answers 422 and the proxy keeps its
-  previous config.
+- One invalid rule, a name or list outside these bounds, a repeated entry, a repeated
+  `rule_id` on a route, or a principal that the route does not allow rejects the whole
+  config. The server answers 422 and the proxy keeps its previous config. A rejected PUT
+  leaves the stored config and its revision as they were.
+- The config PUT body is at most 1 MiB, and the server answers 413 above it. One rule with
+  every list at its bound, 256 byte names and 128 byte principal IDs, is about 0.9 MiB
+  and fits. A second rule at the same bounds does not.
 - To remove the rules, PUT the route without `policy`. A `policy` with an empty `rules`
   list is invalid.
 - The limit of 64 rules per route is a proposal that is not yet confirmed. How much
   rules add to the time of a call is not measured.
+- A bound may be raised in a later version and is never lowered. A server refuses to start
+  with a stored config over a bound it enforces, and a proxy older than a raise rejects a
+  config over its own bound. After a raise, upgrade the server, then every proxy, before
+  you use the higher number. This holds for the rule limit and for the list bounds above.
 
 **Reading the result.** The start record of a matching `tools/call` carries
 `decision: {"kind": "would_deny", "rule_id": "..."}`. It never carries the tool name
@@ -459,6 +480,41 @@ rules. Nothing checks this for you yet.
   last config until `config_ttl_seconds` runs out. After that it forwards nothing
   (section 10).
 - An older server refuses a start record that carries `decision` as invalid.
+
+**Upgrading from 0.24.1.** The list bounds above are new. The server checks every stored
+config when it starts, so a config that 0.24.1 accepted and the new bounds reject stops
+the new server from starting, with an error that contains `parse proxy state JSON`. Before
+you upgrade, run this as the server user. It prints the proxy, route and rule of each rule
+that breaks a bound, and nothing when all hold (the file is what 0.24.1 wrote):
+
+```sh
+jq -r 'def broken(l): (l // []) as $l | ($l | length) > 1024 or ($l | length) != ($l | unique | length);
+  def badname: . == "" or utf8bytelength > 256 or test("\\p{Cc}");
+  .proxies | to_entries[] | .key as $p
+  | (.value.config.config.routes // [])[] | .route_id as $r
+  | (.policy.rules // [])[]
+  | select(.match | broken(.tools) or broken(.tools_except) or broken(.principals)
+      or (((.tools // []) + (.tools_except // [])) | any(badname)))
+  | "\($p) \($r) \(.rule_id)"' /var/lib/lodeline-server/proxy-state.json
+```
+
+Fix each rule it names with a config PUT before you upgrade. There is no lenient start.
+
+**Rolling back.** A server older than 0.24.1 cannot read a stored `policy` and refuses to
+start. Before you run one:
+
+1. PUT every proxy config again without `policy`.
+2. Confirm that every proxy applied the new revision: `GET /v1/proxies/{id}` shows
+   `applied_revision` and `config_in_sync`, and `health` on the proxy host shows
+   `config_state: Valid` (section 8).
+3. Stop the server, restore the ledger backup you took before the upgrade (`ledger_path`,
+   section 5), and start the older server. The older server refuses the ledger that 0.24.1
+   migrated.
+
+The state file is `state_path` (section 5); you do not restore it.
+
+**After a proxy restart.** The proxy does not keep its config across a restart. It forwards
+nothing until it has fetched a valid config from the server (section 10).
 
 **What a rule cannot see.** A missing decision is not proof that a call did not
 happen, and it is not an approval.

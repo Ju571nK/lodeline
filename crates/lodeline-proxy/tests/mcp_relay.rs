@@ -1840,7 +1840,13 @@ async fn random_would_deny_rule_sets_never_change_the_bytes() {
         let mut rules = Vec::new();
         let mut expect: Option<String> = None;
         for i in 0..=next(4) {
-            let list: Vec<&str> = (0..=next(2)).map(|_| names[next(4) as usize]).collect();
+            let mut list: Vec<&str> = Vec::new();
+            for _ in 0..=next(2) {
+                let name = names[next(4) as usize];
+                if !list.contains(&name) {
+                    list.push(name);
+                }
+            }
             let (key, hits) = if next(2) == 0 {
                 ("tools", list.contains(&"echo"))
             } else {
@@ -1930,16 +1936,19 @@ async fn the_judged_name_is_the_name_the_upstream_receives() {
         let (w, dec) = wire_of(Some(both), body, OK_REPLY).await;
         assert_eq!(upstream_name(&w.upstream_body), expected, "{label}");
         assert_eq!(dec, [Some("exact".to_string())], "{label}");
-        let near_names: Vec<String> = [
+        let mut near_names: Vec<String> = Vec::new();
+        for name in [
             expected.to_ascii_lowercase(),
             expected.to_ascii_uppercase(),
             expected.trim().to_string(),
             format!("{expected} "),
             format!("{expected}x"),
-        ]
-        .into_iter()
-        .filter(|n| *n != expected)
-        .collect();
+        ] {
+            let holdable = lodeline_proxy_api::is_valid_tool_name(&name);
+            if name != expected && holdable && !near_names.contains(&name) {
+                near_names.push(name);
+            }
+        }
         let near = route_policy(serde_json::json!([rule(
             "near",
             serde_json::json!({ "tools": near_names })

@@ -7,6 +7,12 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+**Upgrade.** Before you upgrade the server, check the stored proxy configs against the new would-deny list bounds below, because a server refuses to start with a stored config it rejects. `docs/install-proxy.md` section 7.1 has a command that finds the rules to fix.
+
+### Changed
+
+- A proxy route's would-deny rules now have list bounds. A tool name in `tools` or `tools_except` is 1 to 256 bytes with no control character, `tools` and `tools_except` hold at most 1024 names each, `principals` holds at most 1024 IDs, and no list repeats an entry. A config outside these bounds is refused on PUT with 422 `semantic_invalid`, and a proxy keeps its last config. The install guide also names the proxy state and ledger files, says how to roll the server back below 0.24.1, and says that a bound may be raised in a later version and is never lowered. (#841)
+
 ## [0.24.1] - 2026-12-02
 
 **Upgrade.** Scores do not change for the same files: no scoring rule or rule pack parser rule changed
