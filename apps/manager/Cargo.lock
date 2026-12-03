@@ -1431,14 +1431,14 @@ dependencies = [
 
 [[package]]
 name = "lodeline-cli-guard"
-version = "0.24.1"
+version = "0.24.2"
 dependencies = [
  "clap",
 ]
 
 [[package]]
 name = "lodeline-core"
-version = "0.24.1"
+version = "0.24.2"
 dependencies = [
  "blake3",
  "data-encoding",
@@ -1463,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "lodeline-diag"
-version = "0.24.1"
+version = "0.24.2"
 dependencies = [
  "libc",
  "lodeline-core",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "lodeline-fleet-api"
-version = "0.24.1"
+version = "0.24.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1485,7 +1485,7 @@ dependencies = [
 
 [[package]]
 name = "lodeline-manager"
-version = "0.24.1"
+version = "0.24.2"
 dependencies = [
  "axum",
  "axum-server",
@@ -1522,7 +1522,7 @@ dependencies = [
 
 [[package]]
 name = "lodeline-proxy-api"
-version = "0.24.1"
+version = "0.24.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1531,11 +1531,11 @@ dependencies = [
 
 [[package]]
 name = "lodeline-rules-basic"
-version = "0.24.1"
+version = "0.24.2"
 
 [[package]]
 name = "lodeline-sender"
-version = "0.24.1"
+version = "0.24.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "lodeline-server"
-version = "0.24.1"
+version = "0.24.2"
 dependencies = [
  "anyhow",
  "axum",

@@ -7,11 +7,21 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
-**Upgrade.** Before you upgrade the server, check the stored proxy configs against the new would-deny list bounds below, because a server refuses to start with a stored config it rejects. `docs/install-proxy.md` section 7.1 has a command that finds the rules to fix. A route can now hold up to 256 would-deny rules, and a 0.24.1 server and proxy reject more than 64: upgrade the server first, then every proxy, before you put more than 64 rules on a route, and cut routes back to 64 rules before you roll back below this version.
+## [0.24.2] - 2026-12-03
+
+**Upgrade.** Scores do not change for the same files: no scoring rule or rule pack parser rule changed
+since 0.24.1. Before you upgrade the server, check the stored proxy configs against the new would-deny list
+bounds, because a server refuses to start with a stored config it rejects (#841); `docs/install-proxy.md`
+section 7.1 has a command that finds the rules to fix. A route can now hold up to 256 would-deny rules, and a
+0.24.1 server and proxy reject more than 64: upgrade the server first, then every proxy, before you put more
+than 64 rules on a route (#842). To roll back to 0.24.1, first cut every route back to 64 rules or fewer; the
+lists need no change, because 0.24.1 accepts every list that 0.24.2 accepts (#841, #842). To roll back below
+0.24.1, remove `policy` from every route and restore the ledger backup (`docs/install-proxy.md` section 7.1).
+The proxy ledger schema is unchanged since 0.24.1 (#841, #842).
 
 ### Changed
 
-- A proxy route can hold up to 256 would-deny rules, raised from 64. A config with 257 rules on a route is refused on PUT with 422 `semantic_invalid`. Upgrade the server first, then every proxy, before you use more than 64.
+- A proxy route can hold up to 256 would-deny rules, raised from 64. A config with 257 rules on a route is refused on PUT with 422 `semantic_invalid`. Upgrade the server first, then every proxy, before you use more than 64. (#842)
 - A proxy route's would-deny rules now have list bounds. A tool name in `tools` or `tools_except` is 1 to 256 bytes with no control character, `tools` and `tools_except` hold at most 1024 names each, `principals` holds at most 1024 IDs, and no list repeats an entry. A config outside these bounds is refused on PUT with 422 `semantic_invalid`, and a proxy keeps its last config. The install guide also names the proxy state and ledger files, says how to roll the server back below 0.24.1, and says that a bound may be raised in a later version and is never lowered. (#841)
 
 ## [0.24.1] - 2026-12-02

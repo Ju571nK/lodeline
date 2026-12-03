@@ -449,7 +449,7 @@ Add `policy` to a route in the same config PUT as the rest of the config:
 - To remove the rules, PUT the route without `policy`. A `policy` with an empty `rules`
   list is invalid.
 - A route holds at most 256 rules; 257 are refused with 422. The limit was 64 before
-  the version that raised it. How much rules add to the time of a call is not measured.
+  0.24.2. How much rules add to the time of a call is not measured.
   The 1 MiB body cap can be reached before 256 rules when the tool lists are long.
 - A bound may be raised in a later version and is never lowered. A server refuses to start
   with a stored config over a bound it enforces, and a proxy older than a raise rejects a
