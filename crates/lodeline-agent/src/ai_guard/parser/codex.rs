@@ -608,6 +608,15 @@ fn emit_sandbox_reasons(
             reason: AiGuardReason::SandboxDisabled,
             config_source: (!resolved_in_merge).then(|| layer.config_source()),
         });
+    } else if let SandboxSetting::Profile(profile) = setting {
+        if profile_opens_network(profile, permissions) {
+            out.push(AiGuardFinding {
+                reason: AiGuardReason::NoSandbox {
+                    executor: "workspace_write_network".to_string(),
+                },
+                config_source: None,
+            });
+        }
     }
 }
 
@@ -697,22 +706,12 @@ fn emit_workspace_write_reasons(
 /// `extends` chain, child keys over parent keys (`resolve_profile`,
 /// rust-v0.164.0). `:read-only` and `:workspace`, the only built-in parents
 /// Codex accepts, write nowhere outside the workspace roots and temp dirs.
-/// Extra writable paths and `network.enabled = true` are not scored: no
-/// reason kind fits them.
+/// Extra writable paths are not scored: no reason kind fits them.
 fn profile_writes_everywhere(name: &str, permissions: Option<&Value>, home: &Path) -> bool {
     if name == ":danger-full-access" {
         return true;
     }
-    let mut chain = Vec::new();
-    let mut next = Some(name);
-    // Codex refuses to start on a cycle; the bound only stops the walk.
-    while let Some(profile) = next.and_then(|n| permissions?.get(n)) {
-        if chain.len() == 16 {
-            break;
-        }
-        chain.push(profile);
-        next = profile.get("extends").and_then(Value::as_str);
-    }
+    let chain = profile_chain(name, permissions);
     let mut filesystem = Value::Table(toml::Table::new());
     for profile in chain.iter().rev() {
         if let Some(entries) = profile.get("filesystem") {
@@ -724,6 +723,34 @@ fn profile_writes_everywhere(name: &str, permissions: Option<&Value>, home: &Pat
         .into_iter()
         .flatten()
         .any(|(path, access)| grants_write_everywhere(path, access, home))
+}
+
+/// Profile `name` and its `extends` parents, child first. A built-in parent
+/// such as `:workspace` has no table and ends the chain.
+fn profile_chain<'a>(name: &str, permissions: Option<&'a Value>) -> Vec<&'a Value> {
+    let mut chain = Vec::new();
+    let mut next = Some(name);
+    // Codex refuses to start on a cycle; the bound only stops the walk.
+    while let Some(profile) = next.and_then(|n| permissions?.get(n)) {
+        if chain.len() == 16 {
+            break;
+        }
+        chain.push(profile);
+        next = profile.get("extends").and_then(Value::as_str);
+    }
+    chain
+}
+
+/// Whether profile `name` gives commands network access with
+/// `network.enabled = true`, child over parent through `extends`, checked on
+/// Codex 0.173.0. The built-in profiles open none, and `:danger-full-access`
+/// is already a disabled sandbox. `network.mode` and `network.domains` shape
+/// the proxy and are not read: a limited profile is still open.
+fn profile_opens_network(name: &str, permissions: Option<&Value>) -> bool {
+    profile_chain(name, permissions)
+        .iter()
+        .find_map(|profile| profile.get("network")?.get("enabled")?.as_bool())
+        .unwrap_or(false)
 }
 
 /// A `[permissions.<name>.filesystem]` entry that grants `write` on the whole

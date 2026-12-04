@@ -7,6 +7,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+### Changed
+
+- A Codex permission profile that sets `network.enabled = true`, directly or through `extends`, now gives the existing `workspace_write_network` finding, as `network_access = true` under `[sandbox_workspace_write]` does. The score of such a config rises by 2.0 on upgrade. A profile that already writes the whole disk keeps `sandbox_disabled` only, and `:danger-full-access` gives no network finding, so their scores do not change. No new reason kind is added. The hint for the finding now names `permissions.<name>.network.enabled`.
+
 ### Fixed
 
 - Hook silence for Claude Code now looks for transcripts in `<config dir>/projects` when the home's `~/.claude/settings.json` sets `env.CLAUDE_CONFIG_DIR`, as the Claude Code settings parser does, instead of always `~/.claude/projects`. The background agent still ignores a shell `CODEX_HOME`, so Codex session files are still read from `~/.codex/sessions`.
