@@ -74,7 +74,7 @@ fn user_row_reads_default(home: &Path, process: Option<&Path>) -> bool {
 /// so only an absolute path counts. An absolute path to a folder that does not
 /// exist counts too: Claude Code creates and uses it, so the scan reads it as
 /// empty. An unreadable or malformed default file reads as no redirect.
-fn settings_env_config_dir(home_dir: &Path) -> Option<PathBuf> {
+pub(crate) fn settings_env_config_dir(home_dir: &Path) -> Option<PathBuf> {
     let settings =
         super::read_json_optional(&home_dir.join(".claude").join("settings.json")).ok()??;
     let dir = Path::new(settings.pointer("/env/CLAUDE_CONFIG_DIR")?.as_str()?);

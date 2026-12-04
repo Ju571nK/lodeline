@@ -2,6 +2,7 @@
 //! and the pure silence-decision rule. The detector lives in the daemon (not the
 //! tamperable hook); see the silence_task module for the periodic driver.
 
+use crate::ai_guard::parser::claude_code::settings_env_config_dir;
 use lodeline_core::event::{AiTool, Confidence};
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -150,11 +151,16 @@ pub(crate) fn newest_mtime_capped(root: &Path, cap: &ProbeCapRt) -> ScanOut {
 }
 
 /// Per-agent versioned allowlist of session/transcript roots, resolved under `home`.
-/// An unknown agent → empty → never flagged.
+/// Claude Code's root follows the `env.CLAUDE_CONFIG_DIR` in that home's own settings,
+/// as the Claude parser does. Codex keeps `~/.codex/sessions`: the daemon ignores a shell
+/// `CODEX_HOME`. An unknown agent → empty → never flagged.
 pub fn session_dirs(agent: AiTool, home: &Path) -> Vec<PathBuf> {
     match agent {
         AiTool::Codex => vec![home.join(".codex/sessions")],
-        AiTool::ClaudeCode => vec![home.join(".claude/projects")],
+        AiTool::ClaudeCode => {
+            let config = settings_env_config_dir(home).unwrap_or_else(|| home.join(".claude"));
+            vec![config.join("projects")]
+        }
         _ => vec![],
     }
 }
