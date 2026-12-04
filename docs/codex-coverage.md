@@ -35,13 +35,15 @@ The event scope separates user and project findings, but the system and user lay
 - A finding about `AGENTS.md` names that file: the user layer for `AGENTS.override.md` or `AGENTS.md` in the Codex folder, the project layer for the repo's `AGENTS.md`.
 - A project finding names the `.codex/config.toml` of its layer, and a finding from a subfolder layer names that subfolder's file. The `sandbox_workspace_write` keys of a project row are read from the project layer, so they name it.
 
-A `sandbox_disabled` finding that comes from a named permission profile has no `config_source`. The profile resolves in the merged `[permissions]` table, which no one file holds. The built-in `:danger-full-access` profile does carry one, and names the layer that picks it. Other tools write no `config_source` yet.
+A `sandbox_disabled` or `workspace_write_network` finding that comes from a named permission profile has no `config_source`. The profile resolves in the merged `[permissions]` table, which no one file holds. The built-in `:danger-full-access` profile does carry one, and names the layer that picks it. Other tools write no `config_source` yet.
 
 The change detector includes the key, so a setting that moves to another layer sends a new event. The agent keeps its last reading in memory, so the first assessment after an upgrade is a boot assessment and sends no extra event.
 
 ## Profiles
 
 Lodeline does not apply the legacy `profile = "<name>"` key or the `[profiles.<name>]` tables. Codex 0.167.0 stops when `config.toml` sets the key, with or without the table. The error reads: legacy `profile = "p"` config is no longer supported; use `--profile p` with `p.config.toml` instead. A `[profiles.<name>]` table without the key loads and has no effect. A profile table therefore never runs, and reporting it would report a setting Codex does not use. The release that removed the key is not known.
+
+A named permission profile that sets `network.enabled = true` gives the same `workspace_write_network` finding as `network_access = true` under `[sandbox_workspace_write]`. The value comes from the selected profile and its `extends` chain, with the child over the parent. A profile that writes the whole disk or the home dir gives `sandbox_disabled` only, and `:danger-full-access` gives no network finding. On Codex 0.173.0, `codex debug prompt-input` against a scratch `CODEX_HOME` printed "Network access is enabled." for such a profile and "Network access is restricted." for the same profile without the key. Only this line was checked on 0.173.0, so the version at the top of this page stays 0.167.0. Lodeline does not read `network.mode` or `network.domains`, so a profile that limits the network to some domains still gives the finding, and extra writable paths in a profile are still not scored.
 
 Files passed with `--profile`, such as `p.config.toml`, are not read. The flag is runtime state that a daemon cannot see.
 
