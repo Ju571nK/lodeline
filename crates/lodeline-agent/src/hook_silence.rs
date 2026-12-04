@@ -362,6 +362,84 @@ mod tests {
         );
     }
 
+    fn redirect_home(redirect: &serde_json::Value) -> tempfile::TempDir {
+        let home = tempfile::tempdir().unwrap();
+        let claude = home.path().join(".claude");
+        std::fs::create_dir_all(&claude).unwrap();
+        let settings = serde_json::json!({"env": {"CLAUDE_CONFIG_DIR": redirect}});
+        std::fs::write(claude.join("settings.json"), settings.to_string()).unwrap();
+        home
+    }
+
+    fn session_in(root: &Path) -> PathBuf {
+        let file = root.join("proj").join("s.jsonl");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "x").unwrap();
+        file
+    }
+
+    fn small_cap() -> ProbeCapRt {
+        ProbeCapRt {
+            max_entries: 256,
+            max_depth: 3,
+            budget: std::time::Duration::from_millis(500),
+        }
+    }
+
+    #[test]
+    fn claude_probe_reads_the_settings_env_config_dir_not_the_default() {
+        let custom = tempfile::tempdir().unwrap();
+        let custom_file = session_in(&custom.path().join("projects"));
+        let home = redirect_home(&serde_json::json!(custom.path()));
+        session_in(&home.path().join(".claude/projects"));
+
+        let dirs = session_dirs(AiTool::ClaudeCode, home.path());
+        assert_eq!(dirs, vec![custom.path().join("projects")]);
+        let pr = probe_dirs("claude_transcripts", &dirs, &small_cap());
+        assert!(pr.active);
+        assert_eq!(pr.path_hash, Some(hash_path(&custom_file)));
+    }
+
+    #[test]
+    fn claude_probe_ignores_a_default_session_when_the_redirect_has_none() {
+        let custom = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(custom.path().join("projects")).unwrap();
+        let home = redirect_home(&serde_json::json!(custom.path()));
+        session_in(&home.path().join(".claude/projects"));
+
+        let dirs = session_dirs(AiTool::ClaudeCode, home.path());
+        let pr = probe_dirs("claude_transcripts", &dirs, &small_cap());
+        assert!(!pr.active);
+        assert!(pr.last_activity_at.is_none());
+    }
+
+    #[test]
+    fn claude_probe_keeps_the_default_layout_without_a_usable_redirect() {
+        let bare = tempfile::tempdir().unwrap();
+        assert_eq!(
+            session_dirs(AiTool::ClaudeCode, bare.path()),
+            vec![bare.path().join(".claude/projects")]
+        );
+        let relative = redirect_home(&serde_json::json!("alt"));
+        assert_eq!(
+            session_dirs(AiTool::ClaudeCode, relative.path()),
+            vec![relative.path().join(".claude/projects")]
+        );
+    }
+
+    #[test]
+    fn codex_probe_keeps_the_default_layout_whatever_the_claude_redirect() {
+        let custom = tempfile::tempdir().unwrap();
+        let home = redirect_home(&serde_json::json!(custom.path()));
+        let default_file = session_in(&home.path().join(".codex/sessions"));
+        session_in(&custom.path().join("sessions"));
+
+        let dirs = session_dirs(AiTool::Codex, home.path());
+        assert_eq!(dirs, vec![home.path().join(".codex/sessions")]);
+        let pr = probe_dirs("codex_sessions", &dirs, &small_cap());
+        assert_eq!(pr.path_hash, Some(hash_path(&default_file)));
+    }
+
     #[test]
     fn probe_dirs_hashes_path_never_raw_and_sets_active() {
         let dir = tempfile::tempdir().unwrap();
