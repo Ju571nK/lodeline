@@ -7,6 +7,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+### Fixed
+
+- Hook silence for Claude Code now looks for transcripts in `<config dir>/projects` when the home's `~/.claude/settings.json` sets `env.CLAUDE_CONFIG_DIR`, as the Claude Code settings parser does, instead of always `~/.claude/projects`. The background agent still ignores a shell `CODEX_HOME`, so Codex session files are still read from `~/.codex/sessions`.
+
 ## [0.24.2] - 2026-12-03
 
 **Upgrade.** Scores do not change for the same files: no scoring rule or rule pack parser rule changed
