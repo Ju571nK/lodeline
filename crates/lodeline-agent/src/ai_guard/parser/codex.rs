@@ -4817,6 +4817,135 @@ command = "echo inline"
         ));
     }
 
+    const NETWORK_PROFILE: &str = "default_permissions = \"dev\"\n\
+         [permissions.dev]\nextends = \":workspace\"\n\
+         [permissions.dev.network]\nenabled = true\n";
+
+    #[test]
+    fn profile_with_network_enabled_is_scored_like_workspace_write_network() {
+        let dir = tempdir().unwrap();
+        write_config(dir.path(), NETWORK_PROFILE);
+        let reasons = CodexParser::default().assess(dir.path()).unwrap();
+        assert!(workspace_network(&reasons), "{reasons:?}");
+        assert!(!sandbox_disabled(&reasons), "{reasons:?}");
+        assert_eq!(crate::ai_guard::rubric::score(&reasons), 2.0, "{reasons:?}");
+    }
+
+    #[test]
+    fn profile_network_follows_extends_with_child_over_parent() {
+        let parent = "default_permissions = \"dev\"\n\
+             [permissions.base]\nextends = \":workspace\"\n\
+             [permissions.base.network]\nenabled = true\n";
+        let cases = [
+            ("[permissions.dev]\nextends = \"base\"\n", true),
+            (
+                "[permissions.dev]\nextends = \"base\"\n[permissions.dev.network]\nenabled = false\n",
+                false,
+            ),
+            (
+                "[permissions.dev]\nextends = \"base\"\n[permissions.dev.network]\nmode = \"limited\"\n",
+                true,
+            ),
+        ];
+        for (child, scored) in cases {
+            let dir = tempdir().unwrap();
+            write_config(dir.path(), &format!("{parent}{child}"));
+            let reasons = CodexParser::default().assess(dir.path()).unwrap();
+            assert_eq!(
+                workspace_network(&reasons),
+                scored,
+                "{child} -> {reasons:?}"
+            );
+        }
+
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "default_permissions = \"dev\"\n\
+             [permissions.base]\nextends = \":workspace\"\n\
+             [permissions.base.network]\nenabled = false\n\
+             [permissions.dev]\nextends = \"base\"\n\
+             [permissions.dev.network]\nenabled = true\n",
+        );
+        let reasons = CodexParser::default().assess(dir.path()).unwrap();
+        assert!(workspace_network(&reasons), "{reasons:?}");
+    }
+
+    #[test]
+    fn project_profile_with_network_enabled_is_scored() {
+        let (dir, p) = project_with(NETWORK_PROFILE);
+        let reasons = p.assess(dir.path()).unwrap();
+        assert!(workspace_network(&reasons), "{reasons:?}");
+
+        let (dir, p) = project_with("default_permissions = \"dev\"\n");
+        write_config(
+            dir.path(),
+            "[permissions.dev]\nextends = \":workspace\"\n[permissions.dev.network]\nenabled = true\n",
+        );
+        let reasons = p.assess(dir.path()).unwrap();
+        assert!(workspace_network(&reasons), "{reasons:?}");
+    }
+
+    #[test]
+    fn profile_network_disabled_or_missing_is_not_scored() {
+        for network in [
+            "[permissions.dev.network]\nenabled = false\n",
+            "[permissions.dev.network]\nmode = \"limited\"\n",
+            "",
+        ] {
+            let dir = tempdir().unwrap();
+            write_config(
+                dir.path(),
+                &format!(
+                    "default_permissions = \"dev\"\n[permissions.dev]\nextends = \":workspace\"\n{network}"
+                ),
+            );
+            let reasons = CodexParser::default().assess(dir.path()).unwrap();
+            assert!(!workspace_network(&reasons), "{network} -> {reasons:?}");
+        }
+    }
+
+    #[test]
+    fn profile_writing_everywhere_with_network_scores_only_sandbox_disabled() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "default_permissions = \"open\"\n\
+             [permissions.open.filesystem]\n\":root\" = \"write\"\n\
+             [permissions.open.network]\nenabled = true\n",
+        );
+        let reasons = CodexParser::default().assess(dir.path()).unwrap();
+        assert!(sandbox_disabled(&reasons), "{reasons:?}");
+        assert!(!workspace_network(&reasons), "{reasons:?}");
+        assert_eq!(crate::ai_guard::rubric::score(&reasons), 3.0, "{reasons:?}");
+    }
+
+    #[test]
+    fn danger_full_access_profile_never_adds_the_network_finding() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "default_permissions = \":danger-full-access\"\n\
+             [permissions.\":danger-full-access\".network]\nenabled = true\n",
+        );
+        let reasons = CodexParser::default().assess(dir.path()).unwrap();
+        assert!(sandbox_disabled(&reasons), "{reasons:?}");
+        assert!(!workspace_network(&reasons), "{reasons:?}");
+    }
+
+    #[test]
+    fn workspace_builtin_profile_keeps_following_the_workspace_write_table() {
+        let dir = tempdir().unwrap();
+        write_config(
+            dir.path(),
+            "default_permissions = \":workspace\"\n\
+             [sandbox_workspace_write]\nnetwork_access = true\n",
+        );
+        let reasons = CodexParser::default().assess(dir.path()).unwrap();
+        assert!(!workspace_network(&reasons), "{reasons:?}");
+        assert!(reasons.is_empty(), "{reasons:?}");
+    }
+
     #[test]
     fn project_profile_resolves_against_project_and_user_permissions() {
         let (dir, p) = project_with(

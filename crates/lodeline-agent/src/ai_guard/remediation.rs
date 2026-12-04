@@ -205,6 +205,10 @@ mod tests {
             executor: "host_shell".into(),
         });
         assert!(network.contains("network_access"), "{network}");
+        assert!(
+            network.contains("permissions.<name>.network.enabled"),
+            "{network}"
+        );
         assert!(!network.contains("enable the tool's sandbox"), "{network}");
         assert!(shell.contains("enable the tool's sandbox"), "{shell}");
     }
