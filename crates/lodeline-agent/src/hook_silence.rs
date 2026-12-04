@@ -151,9 +151,10 @@ pub(crate) fn newest_mtime_capped(root: &Path, cap: &ProbeCapRt) -> ScanOut {
 }
 
 /// Per-agent versioned allowlist of session/transcript roots, resolved under `home`.
+/// An unknown agent → empty → never flagged.
 /// Claude Code's root follows the `env.CLAUDE_CONFIG_DIR` in that home's own settings,
 /// as the Claude parser does. Codex keeps `~/.codex/sessions`: the daemon ignores a shell
-/// `CODEX_HOME`. An unknown agent → empty → never flagged.
+/// `CODEX_HOME`.
 pub fn session_dirs(agent: AiTool, home: &Path) -> Vec<PathBuf> {
     match agent {
         AiTool::Codex => vec![home.join(".codex/sessions")],
@@ -424,12 +425,12 @@ mod tests {
         let bare = tempfile::tempdir().unwrap();
         assert_eq!(
             session_dirs(AiTool::ClaudeCode, bare.path()),
-            vec![bare.path().join(".claude/projects")]
+            vec![bare.path().join(".claude").join("projects")]
         );
         let relative = redirect_home(&serde_json::json!("alt"));
         assert_eq!(
             session_dirs(AiTool::ClaudeCode, relative.path()),
-            vec![relative.path().join(".claude/projects")]
+            vec![relative.path().join(".claude").join("projects")]
         );
     }
 
@@ -441,7 +442,7 @@ mod tests {
         session_in(&custom.path().join("sessions"));
 
         let dirs = session_dirs(AiTool::Codex, home.path());
-        assert_eq!(dirs, vec![home.path().join(".codex/sessions")]);
+        assert_eq!(dirs, vec![home.path().join(".codex").join("sessions")]);
         let pr = probe_dirs("codex_sessions", &dirs, &small_cap());
         assert_eq!(pr.path_hash, Some(hash_path(&default_file)));
     }
