@@ -647,6 +647,11 @@ three cases:
   reachable and accepting events (`health` shows `ingest_stopped: true` when it
   refuses them), and that the proxy host has free disk. Calls resume once the
   spool drains.
+  "Full" means records the server has not received yet. Records the server has
+  acknowledged stay in the spool for 24 hours and are removed first when space
+  runs short, so they do not keep a call out. The spool file in the state
+  directory does not shrink after records are removed, because freed pages are
+  reused. A large state directory is therefore expected and does not mean a leak.
 - **The config TTL has run out.** The proxy keeps using its last config only for
   `config_ttl_seconds` (section 5) after the last successful fetch. After that it
   forwards nothing: every call is a 401 and `health` shows `config_state: Expired`.
@@ -846,7 +851,7 @@ Performance is unmeasured: the target host (Rocky 9, 4 vCPU) has not been run.
 | sessions: all / per principal; idle | 256 / 32; 15 min with no call active | 429 `too_many_sessions` on `initialize` / the session ends |
 | connect / response idle / whole call | 5 s / 30 s / 120 s | 504 `upstream_timeout` while the proxy waits to connect or for the upstream's response headers. A stream that has started and then stalls, or runs past the whole call limit, is cut. Reading a slow client request body past the call limit is 408 `request_timeout`. |
 | shutdown grace | 30 s | calls still open then are recorded as unknown |
-| audit event / spool | 16 KiB / 1 GiB | a full spool refuses new calls (503 `audit_unavailable`) |
+| audit event / spool | 16 KiB / 1 GiB | a full spool refuses new calls (503 `audit_unavailable`). Full counts records not yet sent to the server; acknowledged records are kept 24 hours and removed first when space runs short |
 
 A session DELETE counts against all three concurrent call limits.
 
