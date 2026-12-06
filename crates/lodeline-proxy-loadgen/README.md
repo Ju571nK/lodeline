@@ -146,7 +146,7 @@ for each run: `side`, `round`, `lanes`, `sent`, `measured`, `ok`, `ok_per_s`, `e
 ## Limits
 
 - Plain HTTP on loopback only. The TLS listener comparison that validation.md asks for is a separate measurement.
-- A closed-loop saturation run must fit the spool or the collector must keep up. On the measured host (4 vCPU, gp3) a call leaves about 1.4 to 1.7 KiB in the state directory, so the default 1 GiB spool holds about 650,000 calls. A longer run at concurrency 32 or 64 fills it, and the proxy then refuses new calls with 503 `audit_unavailable`.
+- A closed-loop saturation run fills the spool when the proxy accepts calls faster than the collector ingests them, because unsent records pile up. Size such runs to the measured ingest rate or keep them short. The proxy then refuses new calls with 503 `audit_unavailable`. The state directory grows about 1.4 to 1.7 KiB per call on the measured host, including acknowledged records; that is disk size, not the refusal bound.
 - No SSE, no large bodies, no limit+1 cases, no outage runs (validation.md steps 3 and 4).
 - One session per lane for the whole run. A session the proxy ends (idle 15 minutes, restart) is not reopened. Its
   calls then fail as `http_404` and show in the errors.
