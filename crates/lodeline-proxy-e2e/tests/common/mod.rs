@@ -196,6 +196,44 @@ pub fn mtls_client(trust: &Path, crt: &Path, key: &Path) -> reqwest::Client {
         .unwrap()
 }
 
+/// Reports `policy_v1` as proxy `proxy_id` does, so the server accepts a config
+/// with rules before the proxy under test has started.
+#[allow(dead_code)]
+pub async fn report_policy_v1(
+    pki: &Pki,
+    proxy_cert: &(PathBuf, PathBuf),
+    port: u16,
+    proxy_id: &str,
+) {
+    let client = mtls_client(&pki.p("hostca.crt"), &proxy_cert.0, &proxy_cert.1);
+    let body = serde_json::json!({
+        "schema_version": 1,
+        "report_id": "00000000-0000-4000-8000-0000000000a1",
+        "proxy_id": proxy_id,
+        "epoch_id": "00000000-0000-4000-8000-0000000000a2",
+        "status_sequence": 1,
+        "sent_at": "2026-10-11T00:00:00Z",
+        "config": {"state": "none", "applied_revision": null,
+            "observed_desired_revision": null, "expires_at": null},
+        "spool": {"state": "ok", "depth_events": 0, "unsent_events": 0, "bytes": 0,
+            "capacity_bytes": 1000, "oldest_unsent_age_seconds": null,
+            "quarantined_events": 0},
+        "registry": {"pending_entries": 0, "sync_stalled": false},
+        "central": {"last_ingest_ack_at": null, "consecutive_failures": 0},
+        "routes": [], "counters": {"auth_failures": [], "unmatched_cancels": []},
+        "gaps": [], "last_assigned_sequence": 0,
+        "capabilities": ["policy_v1"],
+    });
+    let r = client
+        .post(format!("https://127.0.0.1:{port}/v1/proxy-status"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let status = r.status().as_u16();
+    assert_eq!(status, 200, "status report: {}", r.text().await.unwrap());
+}
+
 /// A client with reqwest's default connection pool.
 #[allow(dead_code)]
 pub fn mtls_client_pooled(trust: &Path, crt: &Path, key: &Path) -> reqwest::Client {

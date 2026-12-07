@@ -481,7 +481,16 @@ rule ID. The management audit
 that has a policy when you PUT a config, not the `match` contents.
 
 **Upgrade order.** Upgrade the server first, then every proxy, and only then add
-rules. Nothing checks this for you yet.
+rules. The server enforces the last step: a proxy reports `capabilities: ["policy_v1"]`
+in its status report, and a config PUT that has rules on any route is refused with 409
+`invalid_state` until the latest applied status of that proxy lists `policy_v1`. A proxy
+that has not reported yet, or runs an older build, is refused the same way. A config
+without rules is never refused by this check. The server keeps the capabilities in its
+proxy state file, so they survive a server restart.
+
+- A proxy that reports `capabilities` to a server that predates the field has its whole
+  status report refused (422). Upgrade the server before the proxies.
+- Put the rules after the upgraded proxy has sent its first status report.
 
 - An older proxy rejects a config that has `policy` as an unknown field and keeps its
   last config until `config_ttl_seconds` runs out. After that it forwards nothing

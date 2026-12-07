@@ -7,6 +7,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+### Added
+
+- The proxy status report has an optional `capabilities` list, and the current proxy sends `["policy_v1"]`. The server keeps the latest applied list and refuses a config PUT that has policy rules with 409 `invalid_state` until the proxy has reported `policy_v1`; a config without rules is not refused. A server that predates the field refuses the proxy's status report, so upgrade the server first, then every proxy, then add rules. (#PCAP)
+
 ### Fixed
 
 - A refused request to clear a proxy's client origin is now recorded in the management audit as `proxy.client_origin_clear`, not `proxy.client_origin_set`, and a registration that carries a client origin now also writes a `proxy.client_origin_set` record after its `proxy.register` record. (#855)

@@ -365,6 +365,19 @@ pub enum GapReport {
     CentralOutage(CentralOutageGap),
 }
 
+/// A feature the proxy can read from the server. Closed: a token this build does
+/// not know is refused with the rest of the report, like every other closed
+/// value of the status body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    /// Reads per-route `policy` rules from the config document.
+    PolicyV1,
+}
+
+/// Longest `capabilities` list a report may carry.
+pub const MAX_CAPABILITIES: usize = 16;
+
 wire_struct! {
     /// Body of `POST /v1/proxy-status`: a state snapshot plus idempotent gap reports.
     pub struct ProxyStatus {
@@ -384,11 +397,28 @@ wire_struct! {
         pub gaps: Vec<GapReport>,
         /// Highest sequence assigned in `epoch_id` (0 if none), for tail-loss detection.
         pub last_assigned_sequence: NonNegativeI64,
+        /// What this proxy build can read. Optional: absent reads as none, and an
+        /// older proxy omits it. A server that predates the field refuses the
+        /// whole report, so upgrade the server first.
+        #[serde(default, deserialize_with = "crate::helpers::present", skip_serializing_if = "Option::is_none")]
+        pub capabilities: Option<Vec<Capability>>,
+    }
+}
+
+impl ProxyStatus {
+    /// True when the report lists `capability`.
+    pub fn has_capability(&self, capability: Capability) -> bool {
+        self.capabilities
+            .as_deref()
+            .is_some_and(|c| c.contains(&capability))
     }
 }
 
 impl Validate for ProxyStatus {
     fn validate(&self) -> Result<(), ValidationError> {
+        if let Some(c) = &self.capabilities {
+            check_array("capabilities", c, 0, MAX_CAPABILITIES, true)?;
+        }
         if self.routes.len() > 256 {
             return Err(ValidationError::limit("too many routes (max 256)"));
         }

@@ -1011,6 +1011,7 @@ impl StatusBuilder {
             "counters": {"auth_failures": [], "unmatched_cancels": []},
             "gaps": gaps,
             "last_assigned_sequence": last_assigned,
+            "capabilities": [lodeline_proxy_api::Capability::PolicyV1],
         });
         let bytes = serde_json::to_vec(&body).map_err(|_| BuildError)?;
         // The shared parser is the contract check; a body it refuses is never sent.

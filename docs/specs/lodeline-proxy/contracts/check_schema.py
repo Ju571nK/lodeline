@@ -989,6 +989,8 @@ w_pos.append(("status minimal config none", stat, status(config={
     "state": "none", "applied_revision": None, "observed_desired_revision": None,
     "expires_at": None})))
 w_pos.append(("status", stat, status()))
+w_pos.append(("status capabilities policy_v1", stat, status(capabilities=["policy_v1"])))
+w_pos.append(("status capabilities empty", stat, status(capabilities=[])))
 HASH = hashlib.sha256(b"fixture-config").hexdigest()
 for state_ in ("none", "valid", "expired", "disabled"):
     cfg_ = dict(status()["config"], state=state_, config_hash=HASH)
@@ -1102,6 +1104,12 @@ for label, doc in [
     ("route state raw", status(routes=[{"upstream_id": "fixture", "state": "canary"}])),
     ("route reason raw", status(routes=[{"upstream_id": "fixture", "state": "degraded",
                                          "reason": "canary-secret"}])),
+    ("capabilities unknown token", status(capabilities=["policy_v2"])),
+    ("capabilities duplicate", status(capabilities=["policy_v1", "policy_v1"])),
+    ("capabilities 17 items", status(capabilities=["policy_v1"] * 17)),
+    ("capabilities null", status(capabilities=None)),
+    ("capabilities bare string", status(capabilities="policy_v1")),
+    ("capabilities integer item", status(capabilities=[1])),
     ("missing epoch", del_field(status(), "epoch_id")),
     ("missing gaps", del_field(status(), "gaps")),
     ("top-level actor", status(actor={"actor_id": "agent-1"})),

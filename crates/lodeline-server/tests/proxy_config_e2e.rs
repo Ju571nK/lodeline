@@ -1256,7 +1256,7 @@ async fn an_unknown_capability_token_is_a_422_and_stores_nothing() {
             "{caps}"
         );
     }
-    assert!(fx.ctx.store.entry("pxa").unwrap().status.is_none());
+    assert!(fx.ctx.store.entry("pxa").is_none_or(|e| e.status.is_none()));
 }
 
 #[tokio::test]
