@@ -78,6 +78,10 @@ pub struct ProxiesPage {
 pub struct ProxySummary {
     pub proxy_id: String,
     pub display_name: String,
+    /// The origin clients use to reach the proxy, as its operator set it. Absent when unset and
+    /// from servers that predate it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_origin: Option<String>,
     pub connection_state: ConnectionState,
     pub last_seen: Option<String>,
     pub desired_revision: Option<u64>,

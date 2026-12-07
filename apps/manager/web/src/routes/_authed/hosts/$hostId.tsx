@@ -8,6 +8,7 @@ import { AiGuardByTool } from '@/components/Host/AiGuardByTool';
 import { HostHeader } from '@/components/Host/HostHeader';
 import { HostMetaCard } from '@/components/Host/HostMetaCard';
 import { PolicyHealthCard } from '@/components/Host/PolicyHealthCard';
+import { HostProxyLinks } from '@/components/Proxy/ProxyLinks';
 import { useFleetCompliance } from '@/hooks/useFleetCompliance';
 import { useFleetEvents } from '@/hooks/useFleetEvents';
 import { useFleetHost } from '@/hooks/useFleetHost';
@@ -82,6 +83,7 @@ function HostDetailPage() {
         </p>
       )}
       <AiGuardByTool byTool={host.ai_guard?.by_tool ?? {}} unassessed={host.ai_guard_unassessed} />
+      <HostProxyLinks byTool={host.ai_guard?.by_tool ?? {}} />
       <div className="mb-4 grid gap-3 md:grid-cols-2">
         <HostMetaCard meta={host.host_meta} />
         <PolicyHealthCard
