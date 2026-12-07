@@ -314,6 +314,7 @@ pub fn apply(
                 next.epochs_seen.remove(0);
             }
         }
+        next.capabilities = st.capabilities.take().unwrap_or_default();
         next.status = Some(st);
         next.status_received_at = Some(now_text.clone());
     }

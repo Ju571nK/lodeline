@@ -405,15 +405,6 @@ wire_struct! {
     }
 }
 
-impl ProxyStatus {
-    /// True when the report lists `capability`.
-    pub fn has_capability(&self, capability: Capability) -> bool {
-        self.capabilities
-            .as_deref()
-            .is_some_and(|c| c.contains(&capability))
-    }
-}
-
 impl Validate for ProxyStatus {
     fn validate(&self) -> Result<(), ValidationError> {
         if let Some(c) = &self.capabilities {

@@ -533,7 +533,11 @@ start. Before you run one:
    section 5), and start the older server. The older server refuses the ledger that 0.24.1
    migrated.
 
-The state file is `state_path` (section 5); you do not restore it.
+The state file is `state_path` (section 5); you do not restore it. The server keeps a
+proxy's reported `capabilities` in the entry of that proxy, outside the stored status
+snapshot, so an older server ignores them and still starts. After a rollback and a new
+upgrade the list is empty until the proxy sends its next status report, and a config PUT
+with rules is refused until then (section 7.1).
 
 **After a proxy restart.** The proxy does not keep its config across a restart. It forwards
 nothing until it has fetched a valid config from the server (section 10).

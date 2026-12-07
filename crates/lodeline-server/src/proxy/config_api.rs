@@ -142,12 +142,7 @@ pub fn put_config(ctx: &ProxyContext, req: &MgmtRequest, path_id: &str, body: &[
         .routes
         .iter()
         .any(|r| r.policy.as_ref().is_some_and(|p| !p.rules.is_empty()));
-    if carries_rules
-        && !cur
-            .status
-            .as_ref()
-            .is_some_and(|s| s.has_capability(Capability::PolicyV1))
-    {
+    if carries_rules && !cur.capabilities.contains(&Capability::PolicyV1) {
         return refuse(&actor, id, ErrorCode::InvalidState, st, Some(cur_rev));
     }
     if expected != cur_rev {

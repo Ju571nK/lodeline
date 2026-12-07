@@ -282,7 +282,7 @@ Q9(뒤 항목의 순서)는 정하지 않았다. 순서를 기록하지 않는�
 
 2026-12-03: 소유자가 "64보다 위로도 가능하게"라고 해서 route당 규칙 상한을 256으로 정했다(route 수 상한과 같은 수). 64에서 올린 것이고 다시 낮추지 않는다(contracts/control-plane.md 6.1a). 규칙 매칭 속도는 여전히 측정하지 않았다.
 
-2026-12-07: 소유자가 D7 B의 새 wire 항목 하나를 승인했다: proxy status 본문의 선택 필드 `capabilities`(닫힌 토큰 `policy_v1`, 최대 16개, 중복 없음). 서버는 적용된 최신 status의 capabilities를 상태 파일에 함께 보관하고, 규칙이 있는 config PUT은 `policy_v1`이 없으면 409 `invalid_state`로 거절한다. 규칙이 없는 config는 이 검사로 거절하지 않는다. 그 밖의 wire, 이벤트, ledger, 오류 코드는 바꾸지 않았다(contracts/control-plane.md 6.1a).
+2026-12-07: 소유자가 D7 B의 새 wire 항목 하나를 승인했다: proxy status 본문의 선택 필드 `capabilities`(닫힌 토큰 `policy_v1`, 최대 16개, 중복 없음). 서버는 적용된 최신 status의 capabilities를 상태 파일의 proxy 항목에 보관하고(status 스냅샷 안에는 두지 않는다: 옛 서버가 스냅샷을 거절해 롤백 뒤 시작하지 못하기 때문), 규칙이 있는 config PUT은 `policy_v1`이 없으면 409 `invalid_state`로 거절한다. 규칙이 없는 config는 이 검사로 거절하지 않는다. 그 밖의 wire, 이벤트, ledger, 오류 코드는 바꾸지 않았다(contracts/control-plane.md 6.1a).
 
 슬라이스 2(규칙별 enforce)는 지금 기록하고 나중에 적용한다. 슬라이스 1의 관찰 기간 뒤 소유자가 데이터를 보고 시작한다.
 
