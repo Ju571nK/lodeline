@@ -9,7 +9,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Fixed
 
-- A refused request to clear a proxy's client origin is now recorded in the management audit as `proxy.client_origin_clear`, not `proxy.client_origin_set`, and a registration that carries a client origin now also writes a `proxy.client_origin_set` record after its `proxy.register` record. (#TBD)
+- A refused request to clear a proxy's client origin is now recorded in the management audit as `proxy.client_origin_clear`, not `proxy.client_origin_set`, and a registration that carries a client origin now also writes a `proxy.client_origin_set` record after its `proxy.register` record. (#855)
 
 ## [0.24.4] - 2026-12-07
 
