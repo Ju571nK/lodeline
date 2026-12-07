@@ -152,6 +152,13 @@ pub struct ProxyEntry {
     /// live in `gaps`, keyed by gap id.
     #[serde(default)]
     pub status: Option<ProxyStatus>,
+    /// Capabilities of the latest applied status. Kept here and stripped from
+    /// `status`, because a server that predates the field refuses a stored
+    /// snapshot that carries it (its status type is closed) and would not start
+    /// after a rollback; it ignores this entry field. Empty until the proxy's
+    /// next applied report after such a rollback.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<lodeline_proxy_api::Capability>,
     /// Server time of the last accepted status report (heartbeat source).
     #[serde(default)]
     pub last_seen: Option<String>,

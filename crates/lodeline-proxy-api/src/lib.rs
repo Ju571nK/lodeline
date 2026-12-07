@@ -100,7 +100,7 @@ pub use scalar::{
     ConfigHash, Fingerprint, Id, KeyId, MetadataRef, NonNegativeI64, PositiveI64, SchemaVersion,
     Timestamp, Uuid,
 };
-pub use status::{GapReport, ProxyStatus, StatusResponse};
+pub use status::{Capability, GapReport, ProxyStatus, StatusResponse};
 pub use verifier::{verifier_for, verify};
 
 /// Cross-field rules the JSON schemas express with `if/then`, array bounds and uniqueness.

@@ -31,7 +31,7 @@ use axum::extract::{Extension, Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use lodeline_proxy_api::{parse_config_put, ErrorCode, PositiveI64, Timestamp};
+use lodeline_proxy_api::{parse_config_put, Capability, ErrorCode, PositiveI64, Timestamp};
 use std::sync::Arc;
 use time::OffsetDateTime;
 
@@ -132,6 +132,17 @@ pub fn put_config(ctx: &ProxyContext, req: &MgmtRequest, path_id: &str, body: &[
         return refuse(&actor, id, ErrorCode::SemanticInvalid, st, Some(cur_rev));
     }
     if rec.state == super::registry::ProxyState::Retired {
+        return refuse(&actor, id, ErrorCode::InvalidState, st, Some(cur_rev));
+    }
+    // Rules the proxy cannot read would be refused by its closed config parser
+    // and leave it on its old config, so the server refuses them first. Only the
+    // latest applied status counts; a proxy that never reported cannot be shown
+    // to read them.
+    let carries_rules = cfg
+        .routes
+        .iter()
+        .any(|r| r.policy.as_ref().is_some_and(|p| !p.rules.is_empty()));
+    if carries_rules && !cur.capabilities.contains(&Capability::PolicyV1) {
         return refuse(&actor, id, ErrorCode::InvalidState, st, Some(cur_rev));
     }
     if expected != cur_rev {

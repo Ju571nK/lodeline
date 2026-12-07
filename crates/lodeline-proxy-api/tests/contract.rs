@@ -903,6 +903,32 @@ fn status_bad(label: &str, v: Value) {
     );
 }
 
+#[test]
+fn status_capabilities_are_optional_closed_and_unique() {
+    assert!(status().get("capabilities").is_none());
+    status_ok(&status());
+    status_ok(&set(status(), &["capabilities"], json!(["policy_v1"])));
+    status_ok(&set(status(), &["capabilities"], json!([])));
+    let long: Vec<Value> = (0..17).map(|i| json!(format!("cap_{i}"))).collect();
+    for (label, v) in [
+        ("unknown token", json!(["policy_v2"])),
+        ("known and unknown", json!(["policy_v1", "other"])),
+        ("duplicate", json!(["policy_v1", "policy_v1"])),
+        ("too many", Value::Array(long)),
+        ("null", Value::Null),
+        ("bare string", json!("policy_v1")),
+        ("object", json!({"policy_v1": true})),
+        ("uppercase", json!(["POLICY_V1"])),
+        ("integer item", json!([1])),
+    ] {
+        status_bad(label, set(status(), &["capabilities"], v));
+    }
+    let with = set(status(), &["capabilities"], json!(["policy_v1"]));
+    let parsed = parse_status(&serde_json::to_vec(&with).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), with);
+    parse_status(&serde_json::to_vec(&status()).unwrap()).unwrap();
+}
+
 fn with_config(over: &[(&str, Value)]) -> Value {
     let mut cfg = status()["config"].clone();
     for (k, v) in over {

@@ -33,7 +33,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 mod common;
-use common::{client_ext, fingerprint, mgmt_identity, mtls_client, pki, Pki, Server, Tweak};
+use common::{
+    client_ext, fingerprint, mgmt_identity, mtls_client, pki, report_policy_v1, Pki, Server, Tweak,
+};
 
 const T_ID: &str = "tok-identity-inv";
 const T_CFG: &str = "tok-config-inv";
@@ -265,6 +267,9 @@ impl H {
         )
         .await;
         assert_eq!(st, 200, "fingerprint: {b}");
+        if policy.is_some() {
+            report_policy_v1(&pki, &proxy_cert, srv.port, PROXY).await;
+        }
         let (st, b) = mgmt_call(
             &mgmt,
             srv.port,

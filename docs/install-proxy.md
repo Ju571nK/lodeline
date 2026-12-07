@@ -481,7 +481,16 @@ rule ID. The management audit
 that has a policy when you PUT a config, not the `match` contents.
 
 **Upgrade order.** Upgrade the server first, then every proxy, and only then add
-rules. Nothing checks this for you yet.
+rules. The server enforces the last step: a proxy reports `capabilities: ["policy_v1"]`
+in its status report, and a config PUT that has rules on any route is refused with 409
+`invalid_state` until the latest applied status of that proxy lists `policy_v1`. A proxy
+that has not reported yet, or runs an older build, is refused the same way. A config
+without rules is never refused by this check. The server keeps the capabilities in its
+proxy state file, so they survive a server restart.
+
+- A proxy that reports `capabilities` to a server that predates the field has its whole
+  status report refused (422). Upgrade the server before the proxies.
+- Put the rules after the upgraded proxy has sent its first status report.
 
 - An older proxy rejects a config that has `policy` as an unknown field and keeps its
   last config until `config_ttl_seconds` runs out. After that it forwards nothing
@@ -524,7 +533,11 @@ start. Before you run one:
    section 5), and start the older server. The older server refuses the ledger that 0.24.1
    migrated.
 
-The state file is `state_path` (section 5); you do not restore it.
+The state file is `state_path` (section 5); you do not restore it. The server keeps a
+proxy's reported `capabilities` in the entry of that proxy, outside the stored status
+snapshot, so an older server ignores them and still starts. After a rollback and a new
+upgrade the list is empty until the proxy sends its next status report, and a config PUT
+with rules is refused until then (section 7.1).
 
 **After a proxy restart.** The proxy does not keep its config across a restart. It forwards
 nothing until it has fetched a valid config from the server (section 10).
