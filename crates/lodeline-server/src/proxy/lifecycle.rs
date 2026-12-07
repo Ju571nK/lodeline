@@ -34,6 +34,7 @@ pub fn new_pending(proxy_id: &str, display_name: &str, now: &str) -> ProxyRecord
         state: ProxyState::Pending,
         fp_current: None,
         fp_next: None,
+        client_origin: None,
         created_at: now.to_string(),
         updated_at: now.to_string(),
     }

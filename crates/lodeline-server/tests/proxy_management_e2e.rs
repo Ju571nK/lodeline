@@ -1270,6 +1270,7 @@ fn boot_refuses_bad_verifier_files() {
         state: ProxyState::Active,
         fp_current: Some(fp),
         fp_next: None,
+        client_origin: None,
         created_at: "2026-10-11T00:00:00Z".into(),
         updated_at: "2026-10-11T00:00:00Z".into(),
     })
@@ -1335,6 +1336,7 @@ async fn operator_cli_end_to_end() {
         conn: conn(id_tok.clone()),
         proxy_id: "pxcli".into(),
         display_name: "CLI proxy".into(),
+        client_origin: Some("HTTPS://PxCli.Example.com:443".into()),
     })
     .await
     .unwrap();
@@ -1342,6 +1344,41 @@ async fn operator_cli_end_to_end() {
         fx.ctx.registry.get("pxcli").unwrap().state,
         ProxyState::Pending
     );
+    assert_eq!(
+        fx.ctx
+            .registry
+            .get("pxcli")
+            .unwrap()
+            .client_origin
+            .as_deref(),
+        Some("https://pxcli.example.com")
+    );
+    cli::run(ProxyCommand::ClientOrigin {
+        conn: conn(id_tok.clone()),
+        proxy_id: "pxcli".into(),
+        client_origin: Some("https://other.example.com:8443".into()),
+        clear: false,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        fx.ctx
+            .registry
+            .get("pxcli")
+            .unwrap()
+            .client_origin
+            .as_deref(),
+        Some("https://other.example.com:8443")
+    );
+    cli::run(ProxyCommand::ClientOrigin {
+        conn: conn(id_tok.clone()),
+        proxy_id: "pxcli".into(),
+        client_origin: None,
+        clear: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(fx.ctx.registry.get("pxcli").unwrap().client_origin, None);
     cli::run(ProxyCommand::Fingerprint {
         conn: conn(id_tok.clone()),
         proxy_id: "pxcli".into(),
@@ -1871,4 +1908,165 @@ async fn delete_content_keeps_the_stub_is_audited_idempotent_and_identity_scoped
         "no definition in the audit"
     );
     assert!(!audit.contains("not-a-ref"), "an invalid ref is not echoed");
+}
+
+fn reg_body_with_origin(id: &str, origin: &str) -> String {
+    format!(r#"{{"proxy_id":"{id}","display_name":"Proxy {id}","client_origin":"{origin}"}}"#)
+}
+
+#[tokio::test]
+async fn client_origin_is_set_at_registration_changed_cleared_and_audited() {
+    let fx = Fx::new().await;
+    let mc = fx.mgmt_client();
+    let port = fx.port;
+    let post = |path: &'static str, tok: &'static str, body: Option<String>| {
+        let mc = mc.clone();
+        async move { send(&mc, port, "POST", path, Some(tok), body.as_deref()).await }
+    };
+
+    // Registration without the field: the answer has no `client_origin`.
+    let r = post("/v1/proxies", T_ID, Some(reg_body("px1"))).await;
+    assert_eq!(r.status, 201);
+    assert!(r.json()["proxy"].get("client_origin").is_none());
+    assert_eq!(fx.ctx.registry.get("px1").unwrap().client_origin, None);
+
+    // Registration with the field: stored in normal form.
+    let r = post(
+        "/v1/proxies",
+        T_ID,
+        Some(reg_body_with_origin("px2", "HTTPS://Proxy.Example.com:443")),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(
+        r.json()["proxy"]["client_origin"],
+        "https://proxy.example.com"
+    );
+    assert_eq!(
+        fx.ctx.registry.get("px2").unwrap().client_origin.as_deref(),
+        Some("https://proxy.example.com")
+    );
+
+    // An invalid origin at registration refuses the registration.
+    for bad in [
+        "https://proxy.example.com/mcp",
+        "https://alice@proxy.example.com",
+        "ftp://proxy.example.com",
+        "https://proxy.example.com?x=1",
+        "",
+    ] {
+        let r = post("/v1/proxies", T_ID, Some(reg_body_with_origin("px3", bad))).await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (422, "semantic_invalid"),
+            "{bad}"
+        );
+    }
+    assert!(fx.ctx.registry.get("px3").is_none());
+
+    // Change, then clear.
+    let r = post(
+        "/v1/proxies/px1/client-origin",
+        T_ID,
+        Some(r#"{"client_origin":"http://proxy.internal:8480"}"#.into()),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(
+        r.json()["proxy"]["client_origin"],
+        "http://proxy.internal:8480"
+    );
+    assert_eq!(
+        fx.ctx.registry.get("px1").unwrap().client_origin.as_deref(),
+        Some("http://proxy.internal:8480")
+    );
+    let r = post(
+        "/v1/proxies/px1/client-origin",
+        T_ID,
+        Some(r#"{"client_origin":null}"#.into()),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert!(r.json()["proxy"].get("client_origin").is_none());
+    assert_eq!(fx.ctx.registry.get("px1").unwrap().client_origin, None);
+
+    // Refusals leave the stored value alone.
+    let kept = post(
+        "/v1/proxies/px1/client-origin",
+        T_ID,
+        Some(r#"{"client_origin":"https://kept.example.com"}"#.into()),
+    )
+    .await;
+    assert_eq!(kept.status, 200);
+    for bad in [
+        r#"{"client_origin":"https://x.example.com/p"}"#,
+        r#"{"client_origin":"https://u:p@x.example.com"}"#,
+        r#"{"client_origin":""}"#,
+        r#"{"client_origin":5}"#,
+        r#"{}"#,
+        r#"{"client_origin":"https://x.example.com","extra":1}"#,
+        "not json",
+    ] {
+        let r = post("/v1/proxies/px1/client-origin", T_ID, Some(bad.into())).await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (422, "semantic_invalid"),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        fx.ctx.registry.get("px1").unwrap().client_origin.as_deref(),
+        Some("https://kept.example.com")
+    );
+
+    // Scope, unknown proxy, retired proxy.
+    assert_eq!(
+        post(
+            "/v1/proxies/px1/client-origin",
+            T_CFG,
+            Some(r#"{"client_origin":null}"#.into())
+        )
+        .await
+        .status,
+        403
+    );
+    assert_eq!(
+        post(
+            "/v1/proxies/nope/client-origin",
+            T_ID,
+            Some(r#"{"client_origin":null}"#.into())
+        )
+        .await
+        .code(),
+        "proxy_unknown"
+    );
+    assert_eq!(post("/v1/proxies/px2/retire", T_ID, None).await.status, 200);
+    assert_eq!(
+        post(
+            "/v1/proxies/px2/client-origin",
+            T_ID,
+            Some(r#"{"client_origin":null}"#.into())
+        )
+        .await
+        .code(),
+        "invalid_state"
+    );
+
+    // Audit: one record per accepted change, none carrying the origin.
+    let actions: Vec<String> = audit_lines(&fx)
+        .iter()
+        .filter(|l| l["proxy_id"] == "px1" && l["result"] == "ok")
+        .map(|l| l["action"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "proxy.register",
+            "proxy.client_origin_set",
+            "proxy.client_origin_clear",
+            "proxy.client_origin_set"
+        ]
+    );
+    let raw = std::fs::read_to_string(fx.p(AUDIT_FILE)).unwrap();
+    assert!(!raw.contains("proxy.internal") && !raw.contains("kept.example.com"));
 }

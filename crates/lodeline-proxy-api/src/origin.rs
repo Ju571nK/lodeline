@@ -38,6 +38,11 @@ pub fn normalize_origin(s: &str) -> Result<String, String> {
     })
 }
 
+/// Stub (red).
+pub fn normalize_client_origin(_s: &str) -> Result<String, String> {
+    Err("not implemented".into())
+}
+
 pub fn split_host_port(authority: &str) -> Result<(String, Option<u16>), String> {
     if authority.is_empty() {
         return Err("empty host".into());
@@ -219,6 +224,73 @@ fn blocked_v4(a: Ipv4Addr, allow_private: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_origin_normal_form() {
+        for (input, want) in [
+            ("https://proxy.example.com", "https://proxy.example.com"),
+            ("HTTPS://Proxy.Example.COM:443", "https://proxy.example.com"),
+            (
+                "https://proxy.example.com:8443",
+                "https://proxy.example.com:8443",
+            ),
+            ("http://proxy.internal:8480", "http://proxy.internal:8480"),
+            ("http://proxy.internal:80", "http://proxy.internal"),
+            ("http://127.0.0.1:8480", "http://127.0.0.1:8480"),
+            ("https://[2001:DB8::1]:8443", "https://[2001:db8::1]:8443"),
+            ("https://[::1]:443", "https://[::1]"),
+            ("http://[2001:db8::1]", "http://[2001:db8::1]"),
+        ] {
+            assert_eq!(normalize_client_origin(input).unwrap(), want, "{input}");
+        }
+    }
+
+    #[test]
+    fn client_origin_agrees_with_the_upstream_rules_where_both_accept() {
+        for input in [
+            "https://a.example:443",
+            "HTTPS://A.Example:8443",
+            "http://localhost:8080",
+            "https://[::1]:8443",
+        ] {
+            assert_eq!(
+                normalize_client_origin(input),
+                normalize_origin(input),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn client_origin_refuses_what_is_not_an_origin() {
+        for bad in [
+            "",
+            "proxy.example.com",
+            "ftp://proxy.example.com",
+            "https://",
+            "https://proxy.example.com/",
+            "https://proxy.example.com/mcp/r1",
+            "https://proxy.example.com?x=1",
+            "https://proxy.example.com#f",
+            "https://alice@proxy.example.com",
+            "https://alice:pw@proxy.example.com",
+            "https://proxy.example.com:0",
+            "https://proxy.example.com:99999",
+            "https://proxy.example.com:",
+            "https://-bad.example.com",
+            "https://[::1",
+            "https://[nothex]",
+            "https://a b.example.com",
+        ] {
+            assert!(normalize_client_origin(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn client_origin_errors_never_echo_the_input() {
+        let r = normalize_client_origin("https://alice:secret-canary@proxy.example.com/x");
+        assert!(!r.unwrap_err().contains("secret-canary"));
+    }
 
     // Copied from lodeline-proxy bootstrap.rs `upstream_origin_shape`.
     #[test]

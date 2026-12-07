@@ -374,6 +374,7 @@ impl Fx {
                     state: lodeline_server::proxy::registry::ProxyState::Active,
                     fp_current: Some(fingerprint(&proxy.0)),
                     fp_next: None,
+                    client_origin: None,
                     created_at: "2026-10-11T00:00:00Z".into(),
                     updated_at: "2026-10-11T00:00:00Z".into(),
                 })
@@ -1446,6 +1447,7 @@ fn proxy_ctx(
             state: lodeline_server::proxy::registry::ProxyState::Active,
             fp_current: Some(fp.into()),
             fp_next: None,
+            client_origin: None,
             created_at: "2026-10-11T00:00:00Z".into(),
             updated_at: "2026-10-11T00:00:00Z".into(),
         })
