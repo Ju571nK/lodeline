@@ -29,6 +29,11 @@ export interface Spool {
 export interface ProxySummary {
   proxy_id: string;
   display_name: string;
+  /**
+   * The origin clients use to reach the proxy, as its operator set it (`scheme://host[:port]`).
+   * Absent when unset and from servers that predate it. Informational: never used to route.
+   */
+  client_origin?: string;
   connection_state: ConnectionState;
   last_seen: string | null;
   desired_revision: number | null;

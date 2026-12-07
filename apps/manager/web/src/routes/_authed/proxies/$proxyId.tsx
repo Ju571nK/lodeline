@@ -2,6 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { fleetProxy, type InventoryView } from '@/api/proxies';
 import { InventorySection, inventoryViews } from '@/components/Proxy/Inventory';
 import { ProxyDetailView } from '@/components/Proxy/ProxyDetailView';
+import { ProxyConfiguredHosts } from '@/components/Proxy/ProxyLinks';
 import { ProxyReadError, settled } from '@/components/Proxy/ProxyParts';
 import { useFleetQuery } from '@/hooks/useFleetQuery';
 
@@ -41,6 +42,7 @@ function ProxyDetailPage() {
       {proxy ? (
         <>
           <ProxyDetailView proxy={proxy} />
+          <ProxyConfiguredHosts proxy={proxy} />
           <InventorySection proxy={proxy} view={inventory} />
         </>
       ) : (
