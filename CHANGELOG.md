@@ -7,6 +7,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-07
+
+**Upgrade.** Scores do not change for the same files: no scoring rule or parser rule changed since 0.24.4. Upgrade the server first, then every proxy, then add rules. A 0.25.0 proxy puts `capabilities` in its status report, and a 0.24.x server refuses the whole report with 422 `semantic_invalid`: the proxy logs the outcome `unattributed_422`, keeps its gaps and retries with a backoff, the server stores no status for that proxy, and the proxy keeps forwarding on its config (#856). The server now refuses a config PUT that has policy rules with 409 `invalid_state` until that proxy's latest applied status lists `policy_v1`, and a config without rules is not refused (#856). If you already run rules on 0.24.x proxies, your next PUT that carries rules is refused after the server upgrade until each proxy is upgraded and has sent a status report (#856). To roll the server back to 0.24.4 after proxies reported capabilities, the state file still loads, because the list is kept on the proxy entry and not in the stored status, and after you upgrade again the list is empty until the proxy's next applied report (#856). The management audit now names a refused request to clear a client origin `proxy.client_origin_clear`, and a registration with an origin also writes `proxy.client_origin_set`; the record shape is unchanged, so an audit chain from 0.24.4 still verifies (#855). The agent, the events, the ledger and the fleet API are unchanged since 0.24.4 (#855, #856).
+
 ### Added
 
 - The proxy status report has an optional `capabilities` list, and the current proxy sends `["policy_v1"]`. The server keeps the latest applied list and refuses a config PUT that has policy rules with 409 `invalid_state` until the proxy has reported `policy_v1`; a config without rules is not refused. A server that predates the field refuses the proxy's status report, so upgrade the server first, then every proxy, then add rules. (#856)
