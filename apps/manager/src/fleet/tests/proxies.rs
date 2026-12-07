@@ -409,7 +409,7 @@ async fn serve_with_proxies_at(dir: &Path, issuer: &str, bind: &str) -> String {
                 state,
                 fp_current: Some(format!("{:064x}", n + 1)),
                 fp_next: None,
-                client_origin: None,
+                client_origin: (id == "px-a").then(|| "https://proxy-a.example.com".to_string()),
                 created_at: "2026-11-01T00:00:00Z".into(),
                 updated_at: "2026-11-01T00:00:00Z".into(),
             })
@@ -516,6 +516,17 @@ async fn the_http_client_reads_the_proxy_routes_of_a_real_server() {
         ConnectionState::NeverConnected
     );
     assert_eq!(page.items[1].spool, None);
+    let origins: Vec<_> = serde_json::to_value(page).unwrap()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i.get("client_origin").cloned())
+        .collect();
+    assert_eq!(
+        origins,
+        [Some(json!("https://proxy-a.example.com")), None, None],
+        "client_origin is passed on when set and left out when unset"
+    );
 
     for id in ["px-a", "px-d"] {
         let (status, body) = raw(&url, &format!("/v1/proxies/{id}")).await;
