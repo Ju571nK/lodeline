@@ -9,7 +9,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Added
 
-- The proxy status report has an optional `capabilities` list, and the current proxy sends `["policy_v1"]`. The server keeps the latest applied list and refuses a config PUT that has policy rules with 409 `invalid_state` until the proxy has reported `policy_v1`; a config without rules is not refused. A server that predates the field refuses the proxy's status report, so upgrade the server first, then every proxy, then add rules. (#PCAP)
+- The proxy status report has an optional `capabilities` list, and the current proxy sends `["policy_v1"]`. The server keeps the latest applied list and refuses a config PUT that has policy rules with 409 `invalid_state` until the proxy has reported `policy_v1`; a config without rules is not refused. A server that predates the field refuses the proxy's status report, so upgrade the server first, then every proxy, then add rules. (#856)
 
 ### Fixed
 
