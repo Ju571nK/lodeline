@@ -840,7 +840,7 @@ values for the first deployment, not performance guarantees, and not measured
 under load.
 
 Public HTTPS is untested: only loopback HTTPS and private-network runs were done.
-Performance is unmeasured: the target host (Rocky 9, 4 vCPU) has not been run.
+The target host (Rocky 9, 4 vCPU) was measured once, as a first baseline and not a guarantee.
 
 | Limit | Default | When it is hit |
 |---|---|---|
@@ -854,6 +854,13 @@ Performance is unmeasured: the target host (Rocky 9, 4 vCPU) has not been run.
 | audit event / spool | 16 KiB / 1 GiB | a full spool refuses new calls (503 `audit_unavailable`). Full counts records not yet sent to the server; acknowledged records are kept 24 hours and removed first when space runs short |
 
 A session DELETE counts against all three concurrent call limits.
+
+Each call waits for one fsync of its start record under `state_dir` before the proxy
+relays it, so a call that cannot be recorded is not made. Calls that arrive together
+share one fsync; calls that arrive one at a time each pay one. The added median
+latency therefore has a floor set by the storage under `state_dir`. Put `state_dir`
+on low-latency local storage when added latency matters. On the network block volume
+that was measured, one fsync took about 2.2 ms at the median.
 
 The per-call and per-process bandwidth keys exist in the config, but the proxy does
 not shape traffic with them yet. The full list is in `config/proxy.example.yaml`.
