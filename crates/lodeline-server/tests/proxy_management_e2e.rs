@@ -2070,3 +2070,148 @@ async fn client_origin_is_set_at_registration_changed_cleared_and_audited() {
     let raw = std::fs::read_to_string(fx.p(AUDIT_FILE)).unwrap();
     assert!(!raw.contains("proxy.internal") && !raw.contains("kept.example.com"));
 }
+
+fn records_of(fx: &Fx, id: &str) -> Vec<(String, String)> {
+    audit_lines(fx)
+        .iter()
+        .filter(|l| l["proxy_id"] == id)
+        .map(|l| {
+            (
+                l["action"].as_str().unwrap().to_string(),
+                l["result"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_refused_client_origin_request_is_audited_as_what_it_asked_for() {
+    let fx = Fx::new().await;
+    let mc = fx.mgmt_client();
+    let port = fx.port;
+    let post = |path: &'static str, body: &'static str| {
+        let mc = mc.clone();
+        async move { send(&mc, port, "POST", path, Some(T_ID), Some(body)).await }
+    };
+    assert_eq!(
+        post(
+            "/v1/proxies",
+            r#"{"proxy_id":"px1","display_name":"Proxy px1"}"#
+        )
+        .await
+        .status,
+        201
+    );
+    assert_eq!(post("/v1/proxies/px1/retire", "").await.status, 200);
+
+    let clear = r#"{"client_origin":null}"#;
+    let set = r#"{"client_origin":"https://a.example.com"}"#;
+    assert_eq!(
+        post("/v1/proxies/px1/client-origin", clear).await.code(),
+        "invalid_state"
+    );
+    assert_eq!(
+        post("/v1/proxies/px1/client-origin", set).await.code(),
+        "invalid_state"
+    );
+    assert_eq!(
+        post(
+            "/v1/proxies/px1/client-origin",
+            r#"{"client_origin":null,"extra":1}"#
+        )
+        .await
+        .code(),
+        "semantic_invalid"
+    );
+    assert_eq!(
+        post("/v1/proxies/px1/client-origin", r#"{"client_origin":5}"#)
+            .await
+            .code(),
+        "semantic_invalid"
+    );
+    assert_eq!(
+        post("/v1/proxies/px1/client-origin", "{}").await.code(),
+        "semantic_invalid"
+    );
+    assert_eq!(
+        post("/v1/proxies/nope/client-origin", clear).await.code(),
+        "proxy_unknown"
+    );
+    assert_eq!(
+        post("/v1/proxies/nope/client-origin", set).await.code(),
+        "proxy_unknown"
+    );
+
+    let refused: Vec<(String, String)> = audit_lines(&fx)
+        .iter()
+        .filter(|l| {
+            l["action"]
+                .as_str()
+                .unwrap()
+                .starts_with("proxy.client_origin")
+        })
+        .map(|l| {
+            (
+                l["action"].as_str().unwrap().to_string(),
+                l["result"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    let c = |r: &str| ("proxy.client_origin_clear".to_string(), r.to_string());
+    let s = |r: &str| ("proxy.client_origin_set".to_string(), r.to_string());
+    assert_eq!(
+        refused,
+        [
+            c("invalid_state"),
+            s("invalid_state"),
+            c("semantic_invalid"),
+            s("semantic_invalid"),
+            s("semantic_invalid"),
+            c("proxy_unknown"),
+            s("proxy_unknown"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn registration_with_an_origin_audits_the_origin_after_the_registration() {
+    let fx = Fx::new().await;
+    let mc = fx.mgmt_client();
+    let port = fx.port;
+    let post = |body: String| {
+        let mc = mc.clone();
+        async move { send(&mc, port, "POST", "/v1/proxies", Some(T_ID), Some(&body)).await }
+    };
+    assert_eq!(post(reg_body("plain")).await.status, 201);
+    let r = post(reg_body_with_origin("withorigin", "https://o.example.com")).await;
+    assert_eq!(r.status, 201);
+    assert_eq!(
+        post(reg_body_with_origin("badorigin", "ftp://x"))
+            .await
+            .status,
+        422
+    );
+
+    let ok = |a: &str| (a.to_string(), "ok".to_string());
+    assert_eq!(records_of(&fx, "plain"), [ok("proxy.register")]);
+    assert_eq!(
+        records_of(&fx, "withorigin"),
+        [ok("proxy.register"), ok("proxy.client_origin_set")]
+    );
+    let lines = audit_lines(&fx);
+    let rid: Vec<_> = lines
+        .iter()
+        .filter(|l| l["proxy_id"] == "withorigin")
+        .map(|l| l["request_id"].clone())
+        .collect();
+    assert_eq!(rid[0], rid[1], "both records carry the request id");
+    assert_eq!(rid[0], r.json()["request_id"]);
+    assert!(records_of(&fx, "badorigin")
+        .iter()
+        .all(|(a, _)| a == "proxy.register"));
+    let raw = std::fs::read_to_string(fx.p(AUDIT_FILE)).unwrap();
+    assert!(
+        !raw.contains("o.example.com"),
+        "the origin stays out of the audit"
+    );
+}
