@@ -409,6 +409,7 @@ async fn serve_with_proxies_at(dir: &Path, issuer: &str, bind: &str) -> String {
                 state,
                 fp_current: Some(format!("{:064x}", n + 1)),
                 fp_next: None,
+                client_origin: None,
                 created_at: "2026-11-01T00:00:00Z".into(),
                 updated_at: "2026-11-01T00:00:00Z".into(),
             })

@@ -232,6 +232,7 @@ fn record(id: &str, name: &str, state: ProxyState) -> ProxyRecord {
         state,
         fp_current: Some(FP_A.into()),
         fp_next: None,
+        client_origin: (id == "px-a").then(|| "https://proxy-a.example.com".to_string()),
         created_at: "2026-10-01T00:00:00Z".into(),
         updated_at: "2026-10-01T00:00:00Z".into(),
     }
@@ -667,6 +668,26 @@ async fn proxies_list_filters_order_and_dto() {
         }
     }
     assert_eq!(seen, ["px-a", "px-b", "px-c"]);
+}
+
+#[tokio::test]
+async fn client_origin_is_in_summary_and_detail_and_omitted_when_unset() {
+    let fx = Fx::new(true, 0).await;
+    let list = fx.get("/v1/proxies").await.json();
+    assert_eq!(
+        list["items"][0]["client_origin"],
+        "https://proxy-a.example.com"
+    );
+    for i in [1, 2] {
+        assert!(
+            list["items"][i].get("client_origin").is_none(),
+            "an unset origin is left out, not null"
+        );
+    }
+    let a = fx.get("/v1/proxies/px-a").await.json();
+    assert_eq!(a["client_origin"], "https://proxy-a.example.com");
+    let b = fx.get("/v1/proxies/px-b").await.json();
+    assert!(b.get("client_origin").is_none());
 }
 
 #[tokio::test]

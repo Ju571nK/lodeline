@@ -171,6 +171,7 @@ fn rec(id: &str, st: ProxyState, cur: Option<String>, next: Option<String>) -> P
         state: st,
         fp_current: cur,
         fp_next: next,
+        client_origin: None,
         created_at: "2026-10-11T00:00:00Z".into(),
         updated_at: "2026-10-11T00:00:00Z".into(),
     }

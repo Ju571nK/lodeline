@@ -351,6 +351,9 @@ pub struct SpoolDto {
 pub struct ProxySummary {
     pub proxy_id: String,
     pub display_name: String,
+    /// Operator-set client-facing origin; left out when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_origin: Option<String>,
     pub connection_state: ConnectionState,
     pub last_seen: Option<String>,
     pub desired_revision: Option<u64>,
@@ -562,6 +565,7 @@ fn summary_of(
     ProxySummary {
         proxy_id: rec.proxy_id.clone(),
         display_name: rec.display_name.clone(),
+        client_origin: rec.client_origin.clone(),
         connection_state: connection_state(last_seen.as_deref(), now, stale_after),
         last_seen,
         desired_revision: desired,

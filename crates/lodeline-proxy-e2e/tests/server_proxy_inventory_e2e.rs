@@ -145,6 +145,7 @@ impl Env {
                     state: ProxyState::Active,
                     fp_current: Some(fingerprint(&cert.0)),
                     fp_next: None,
+                    client_origin: None,
                     created_at: "2026-10-01T00:00:00Z".into(),
                     updated_at: "2026-10-01T00:00:00Z".into(),
                 })

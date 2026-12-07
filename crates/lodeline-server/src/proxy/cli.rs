@@ -54,6 +54,21 @@ pub enum ProxyCommand {
         proxy_id: String,
         #[arg(long)]
         display_name: String,
+        /// Client-facing origin of the proxy (scheme://host[:port]).
+        #[arg(long)]
+        client_origin: Option<String>,
+    },
+    /// Set or clear the client-facing origin of a proxy (identity scope).
+    #[command(group(ArgGroup::new("origin").required(true).args(["client_origin", "clear"])))]
+    ClientOrigin {
+        #[command(flatten)]
+        conn: ConnArgs,
+        #[arg(long)]
+        proxy_id: String,
+        #[arg(long)]
+        client_origin: Option<String>,
+        #[arg(long)]
+        clear: bool,
     },
     /// Register the next certificate fingerprint of a proxy (identity scope).
     #[command(group(ArgGroup::new("fp").required(true).args(["fingerprint", "cert_file"])))]
@@ -167,6 +182,12 @@ fn check_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+/// The normal form of `--client-origin`, or the reason it is not an origin.
+fn checked_origin(o: &str) -> Result<String> {
+    lodeline_proxy_api::origin::normalize_client_origin(o)
+        .map_err(|why| anyhow::anyhow!("--client-origin: {why}"))
+}
+
 fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -200,6 +221,7 @@ impl ProxyCommand {
     pub fn conn(&self) -> Option<&ConnArgs> {
         match self {
             ProxyCommand::Register { conn, .. }
+            | ProxyCommand::ClientOrigin { conn, .. }
             | ProxyCommand::Fingerprint { conn, .. }
             | ProxyCommand::Disable { conn, .. }
             | ProxyCommand::Enable { conn, .. }
@@ -224,12 +246,32 @@ impl ProxyCommand {
             ProxyCommand::Register {
                 proxy_id,
                 display_name,
+                client_origin,
                 ..
             } => {
                 check_id(proxy_id)?;
+                let mut body =
+                    serde_json::json!({"proxy_id": proxy_id, "display_name": display_name});
+                if let Some(o) = client_origin {
+                    body["client_origin"] = checked_origin(o)?.into();
+                }
+                post(REGISTER_PATH.to_string(), Some(body))
+            }
+            ProxyCommand::ClientOrigin {
+                proxy_id,
+                client_origin,
+                clear,
+                ..
+            } => {
+                check_id(proxy_id)?;
+                let value = match (client_origin, clear) {
+                    (Some(o), false) => serde_json::Value::String(checked_origin(o)?),
+                    (None, true) => serde_json::Value::Null,
+                    _ => bail!("give exactly one of --client-origin and --clear"),
+                };
                 post(
-                    REGISTER_PATH.to_string(),
-                    Some(serde_json::json!({"proxy_id": proxy_id, "display_name": display_name})),
+                    format!("/v1/proxies/{proxy_id}/client-origin"),
+                    Some(serde_json::json!({"client_origin": value})),
                 )
             }
             ProxyCommand::Fingerprint {
@@ -592,6 +634,96 @@ mod tests {
             p.query,
             vec![("cursor", "4".into()), ("limit", "10".into())]
         );
+    }
+
+    #[test]
+    fn client_origin_plans() {
+        let p = parse(&[
+            "register",
+            "--proxy-id",
+            "px1",
+            "--display-name",
+            "Proxy One",
+            "--client-origin",
+            "HTTPS://Proxy.Example.com:443",
+        ])
+        .unwrap()
+        .plan()
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            p.body.unwrap(),
+            serde_json::json!({"proxy_id":"px1","display_name":"Proxy One",
+                "client_origin":"https://proxy.example.com"})
+        );
+        let p = parse(&[
+            "client-origin",
+            "--proxy-id",
+            "px1",
+            "--client-origin",
+            "https://proxy.example.com:8443",
+        ])
+        .unwrap()
+        .plan()
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (p.method, p.path.as_str(), p.body.unwrap()),
+            (
+                "POST",
+                "/v1/proxies/px1/client-origin",
+                serde_json::json!({"client_origin":"https://proxy.example.com:8443"})
+            )
+        );
+        let p = parse(&["client-origin", "--proxy-id", "px1", "--clear"])
+            .unwrap()
+            .plan()
+            .unwrap()
+            .unwrap();
+        assert_eq!(p.body.unwrap(), serde_json::json!({"client_origin":null}));
+    }
+
+    #[test]
+    fn client_origin_input_is_refused_before_any_io() {
+        for bad in [
+            "https://proxy.example.com/mcp",
+            "https://alice:pw@proxy.example.com",
+            "ftp://proxy.example.com",
+            "proxy.example.com",
+        ] {
+            assert!(
+                parse(&["client-origin", "--proxy-id", "px1", "--client-origin", bad])
+                    .unwrap()
+                    .plan()
+                    .is_err(),
+                "{bad}"
+            );
+            assert!(
+                parse(&[
+                    "register",
+                    "--proxy-id",
+                    "px1",
+                    "--display-name",
+                    "x",
+                    "--client-origin",
+                    bad
+                ])
+                .unwrap()
+                .plan()
+                .is_err(),
+                "{bad}"
+            );
+        }
+        assert!(parse(&["client-origin", "--proxy-id", "px1"]).is_err());
+        assert!(parse(&[
+            "client-origin",
+            "--proxy-id",
+            "px1",
+            "--client-origin",
+            "https://a.example",
+            "--clear"
+        ])
+        .is_err());
     }
 
     #[test]

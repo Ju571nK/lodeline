@@ -29,6 +29,10 @@ pub struct ProxyRecord {
     pub fp_current: Option<String>,
     /// blake3 hex of the renewal leaf (accepted alongside `fp_current`).
     pub fp_next: Option<String>,
+    /// Client-facing origin (`scheme://host[:port]`) the operator set, if any.
+    /// Informational only: not used for routing or security.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_origin: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -228,6 +232,7 @@ mod tests {
             state,
             fp_current: cur.map(str::to_string),
             fp_next: next.map(str::to_string),
+            client_origin: None,
             created_at: "2026-10-11T00:00:00Z".into(),
             updated_at: "2026-10-11T00:00:00Z".into(),
         }
@@ -251,6 +256,50 @@ mod tests {
         assert!(got.matches_fingerprint("aa") && got.matches_fingerprint("bb"));
         assert!(!got.matches_fingerprint("cc"));
         assert!(r2.holds_fingerprint("bb") && !r2.holds_fingerprint("cc"));
+    }
+
+    #[test]
+    fn a_file_written_before_client_origin_loads_with_none() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("proxies.json");
+        std::fs::write(
+            &p,
+            br#"{"proxies":[{"proxy_id":"old","display_name":"Old","state":"active",
+            "fp_current":"aa","fp_next":null,"created_at":"2026-10-01T00:00:00Z",
+            "updated_at":"2026-10-01T00:00:00Z"}]}"#,
+        )
+        .unwrap();
+        let r = ProxyRegistry::open(&p, false).unwrap();
+        assert_eq!(r.get("old").unwrap().client_origin, None);
+    }
+
+    #[test]
+    fn client_origin_persists_and_an_unset_one_is_not_written() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("proxies.json");
+        let r = ProxyRegistry::open(&p, true).unwrap();
+        r.seed_for_test(rec("none", ProxyState::Active, Some("aa"), None))
+            .unwrap();
+        let mut with = rec("with", ProxyState::Active, Some("bb"), None);
+        with.client_origin = Some("https://proxy.example.com".into());
+        r.seed_for_test(with).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        let by_id = |id: &str| {
+            v["proxies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["proxy_id"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert!(by_id("none").get("client_origin").is_none());
+        assert_eq!(by_id("with")["client_origin"], "https://proxy.example.com");
+        let r2 = ProxyRegistry::open(&p, false).unwrap();
+        assert_eq!(
+            r2.get("with").unwrap().client_origin.as_deref(),
+            Some("https://proxy.example.com")
+        );
     }
 
     #[test]
