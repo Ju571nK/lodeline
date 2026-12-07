@@ -7,6 +7,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+### Fixed
+
+- A refused request to clear a proxy's client origin is now recorded in the management audit as `proxy.client_origin_clear`, not `proxy.client_origin_set`, and a registration that carries a client origin now also writes a `proxy.client_origin_set` record after its `proxy.register` record. (#855)
+
 ## [0.24.4] - 2026-12-07
 
 **Upgrade.** Scores do not change for the same files: no scoring rule or parser rule changed since 0.24.3. The server's proxy registry record gains an optional `client_origin`, set by the operator with `lodeline-server proxy register --client-origin` or changed or cleared with `lodeline-server proxy client-origin`; the server stores it and does not take it from the proxy, it is not used for routing or security, and the API leaves it out when unset (#851). A registry file that 0.24.3 wrote loads unchanged (#851). To roll back to 0.24.3 after you set one, a 0.24.3 server starts and ignores the field, but the next time it writes the registry file it writes the file without the field, so set it again after you upgrade again (#851). The console shows on host and proxy pages which hosts have an MCP client configured for a proxy, as configuration and not proof of calls (#852). The proxy wire format, the events, the ledger and the agent are unchanged since 0.24.3 (#849 to #852).
