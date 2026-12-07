@@ -77,6 +77,7 @@ pub fn put_config(ctx: &ProxyContext, req: &MgmtRequest, path_id: &str, body: &[
         ctx,
         req,
         route: MgmtRoute::ConfigPut,
+        clears_origin: false,
     };
     if !is_dns_label(path_id) {
         return refuse(&actor, "", ErrorCode::ProxyUnknown, None, None);

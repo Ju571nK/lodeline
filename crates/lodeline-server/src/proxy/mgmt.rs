@@ -47,6 +47,7 @@ use std::sync::Arc;
 
 pub const AUDIT_PATH: &str = "/v1/proxy-management-audit";
 pub const REGISTER_PATH: &str = "/v1/proxies";
+const CLIENT_ORIGIN_CLEAR: &str = "proxy.client_origin_clear";
 pub const REQUESTED_BY_HEADER: &str = "x-lodeline-requested-by";
 const MAX_BODY: usize = 16 * 1024;
 const MAX_REQUESTED_BY: usize = 128;
@@ -321,6 +322,17 @@ struct ClientOriginBody {
     client_origin: Option<String>,
 }
 
+/// Whether a client-origin request body asks to clear: a JSON object whose
+/// `client_origin` is null, even when the body is otherwise refused.
+fn asks_to_clear_origin(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .is_some_and(|v| {
+            v.get("client_origin")
+                .is_some_and(serde_json::Value::is_null)
+        })
+}
+
 /// The normal form of an operator-stated client origin, or `None` when it is
 /// not an origin.
 fn normalized_origin(origin: Option<&str>) -> Result<Option<String>, ()> {
@@ -385,13 +397,21 @@ pub(super) struct Actor<'a> {
     pub(super) ctx: &'a ProxyContext,
     pub(super) req: &'a MgmtRequest,
     pub(super) route: MgmtRoute,
+    /// The request asked to clear the client origin; audited as `_clear`
+    /// whether it is accepted or refused.
+    pub(super) clears_origin: bool,
 }
 
 impl Actor<'_> {
     pub(super) fn entry(&self, proxy_id: &str, code: Option<ErrorCode>, status: u16) -> AuditEntry {
         AuditEntry {
             request_id: self.req.request_id.clone(),
-            action: self.route.action().into(),
+            action: if self.clears_origin {
+                CLIENT_ORIGIN_CLEAR
+            } else {
+                self.route.action()
+            }
+            .into(),
             proxy_id: proxy_id.into(),
             result: code.map_or("ok".into(), |c| c.as_str().to_string()),
             http_status: status,
@@ -431,15 +451,33 @@ impl Actor<'_> {
         replaced: Option<String>,
     ) -> Result<(), Box<Response>> {
         let mut e = self.entry(&new.proxy_id, None, 200);
-        if self.route == MgmtRoute::ClientOrigin && new.client_origin.is_none() {
-            e.action = "proxy.client_origin_clear".into();
-        }
         e.replaced_fingerprint = replaced;
         e.from_state = old.map(|r| state_str(r.state).into());
         e.to_state = Some(state_str(new.state).into());
         e.subject_fingerprint = fp.map(str::to_string);
         audit_of(self.ctx).append(e).map(|_| ()).map_err(|err| {
             tracing::error!(error = %err, "management audit append failed");
+            Box::new(audit_unavailable())
+        })
+    }
+
+    /// A registration that carried an origin also writes `proxy.client_origin_set`,
+    /// right after the `proxy.register` record and before the effect, so the
+    /// origin shows in the chain as an origin change. If this append fails the
+    /// answer is 503 with no registration; the register record already
+    /// written stays, and a `persist_failed` record follows it when the audit
+    /// accepts one.
+    fn origin_set_after_register(&self, new: &ProxyRecord) -> Result<(), Box<Response>> {
+        let mut e = self.entry(&new.proxy_id, None, 200);
+        e.action = MgmtRoute::ClientOrigin.action().into();
+        e.to_state = Some(state_str(new.state).into());
+        audit_of(self.ctx).append(e).map(|_| ()).map_err(|err| {
+            tracing::error!(error = %err, "management audit append failed");
+            let _ = audit_of(self.ctx).append(self.entry(
+                &new.proxy_id,
+                Some(ErrorCode::parse("persist_failed")),
+                500,
+            ));
             Box::new(audit_unavailable())
         })
     }
@@ -483,7 +521,12 @@ fn perform(
     path_id: Option<&str>,
     body: &[u8],
 ) -> Response {
-    let actor = Actor { ctx, req, route };
+    let actor = Actor {
+        ctx,
+        req,
+        route,
+        clears_origin: route == MgmtRoute::ClientOrigin && asks_to_clear_origin(body),
+    };
     let now = now_rfc3339();
 
     if route == MgmtRoute::Register {
@@ -507,6 +550,11 @@ fn perform(
         new.client_origin = client_origin;
         if let Err(r) = actor.pre_commit(None, &new, None, None) {
             return *r;
+        }
+        if new.client_origin.is_some() {
+            if let Err(r) = actor.origin_set_after_register(&new) {
+                return *r;
+            }
         }
         return actor.commit(txn, new, StatusCode::CREATED);
     }
@@ -580,6 +628,7 @@ fn delete_content(ctx: &ProxyContext, req: &MgmtRequest, id: &str, mref: &str) -
         ctx,
         req,
         route: MgmtRoute::DeleteContent,
+        clears_origin: false,
     };
     if !is_dns_label(id) {
         return actor.deny("", ErrorCode::ProxyUnknown, None);
