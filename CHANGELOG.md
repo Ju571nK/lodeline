@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- An operator can record the client-facing origin of a proxy (`scheme://host[:port]`) with `lodeline-server proxy register --client-origin` or the new `proxy client-origin` command (`--clear` removes it); the server stores it in the proxy registry, writes `proxy.client_origin_set` and `proxy.client_origin_clear` records to the management audit, and shows it on `GET /v1/proxies` and `GET /v1/proxies/{id}` as `client_origin`, left out when unset. The proxy does not report it, nothing connects to it, and it is not used for routing or security.
+
 ## [0.24.3] - 2026-12-04
 
 **Upgrade.** Scores can change for the same files: a Codex `[permissions.<name>]` profile that `default_permissions`

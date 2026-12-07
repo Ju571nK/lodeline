@@ -103,6 +103,21 @@ pub fn retire(rec: &ProxyRecord, now: &str) -> Result<ProxyRecord, Denied> {
     Ok(n)
 }
 
+/// Set or clear the client-facing origin. Allowed in every state but `retired`
+/// (a retired entry is a closed record). `origin` is already normalized.
+pub fn set_client_origin(
+    rec: &ProxyRecord,
+    origin: Option<String>,
+    now: &str,
+) -> Result<ProxyRecord, Denied> {
+    if rec.state == ProxyState::Retired {
+        return Err(Denied::InvalidState);
+    }
+    let mut n = touched(rec, now);
+    n.client_origin = origin;
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,5 +183,25 @@ mod tests {
         assert_eq!(disable(&rec(Active), T).unwrap().state, Disabled);
         assert_eq!(enable(&rec(Disabled), T).unwrap().state, Active);
         assert_eq!(retire(&rec(Active), T).unwrap().state, Retired);
+    }
+
+    #[test]
+    fn client_origin_changes_in_every_state_but_retired() {
+        for st in [
+            ProxyState::Pending,
+            ProxyState::Active,
+            ProxyState::Disabled,
+        ] {
+            let r = rec(st);
+            let set = set_client_origin(&r, Some("https://a.example".into()), "later").unwrap();
+            assert_eq!(set.client_origin.as_deref(), Some("https://a.example"));
+            assert_eq!((set.state, set.updated_at.as_str()), (st, "later"));
+            let cleared = set_client_origin(&set, None, "later2").unwrap();
+            assert_eq!(cleared.client_origin, None);
+        }
+        assert_eq!(
+            set_client_origin(&rec(ProxyState::Retired), None, T),
+            Err(Denied::InvalidState)
+        );
     }
 }

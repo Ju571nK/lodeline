@@ -182,6 +182,12 @@ fn check_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+/// The normal form of `--client-origin`, or the reason it is not an origin.
+fn checked_origin(o: &str) -> Result<String> {
+    lodeline_proxy_api::origin::normalize_client_origin(o)
+        .map_err(|why| anyhow::anyhow!("--client-origin: {why}"))
+}
+
 fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -240,15 +246,34 @@ impl ProxyCommand {
             ProxyCommand::Register {
                 proxy_id,
                 display_name,
+                client_origin,
                 ..
             } => {
                 check_id(proxy_id)?;
+                let mut body =
+                    serde_json::json!({"proxy_id": proxy_id, "display_name": display_name});
+                if let Some(o) = client_origin {
+                    body["client_origin"] = checked_origin(o)?.into();
+                }
+                post(REGISTER_PATH.to_string(), Some(body))
+            }
+            ProxyCommand::ClientOrigin {
+                proxy_id,
+                client_origin,
+                clear,
+                ..
+            } => {
+                check_id(proxy_id)?;
+                let value = match (client_origin, clear) {
+                    (Some(o), false) => serde_json::Value::String(checked_origin(o)?),
+                    (None, true) => serde_json::Value::Null,
+                    _ => bail!("give exactly one of --client-origin and --clear"),
+                };
                 post(
-                    REGISTER_PATH.to_string(),
-                    Some(serde_json::json!({"proxy_id": proxy_id, "display_name": display_name})),
+                    format!("/v1/proxies/{proxy_id}/client-origin"),
+                    Some(serde_json::json!({"client_origin": value})),
                 )
             }
-            ProxyCommand::ClientOrigin { .. } => bail!("not implemented"),
             ProxyCommand::Fingerprint {
                 proxy_id,
                 fingerprint,

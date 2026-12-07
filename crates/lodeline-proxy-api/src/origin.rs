@@ -15,8 +15,26 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 /// Longest accepted `upstream_url`.
 pub const MAX_UPSTREAM_URL_LEN: usize = 2048;
 
+/// Longest accepted client origin (a 253 byte host name plus scheme and port fits).
+pub const MAX_CLIENT_ORIGIN_LEN: usize = 300;
+
 /// `scheme://host[:port]` in canonical form, see the module docs.
 pub fn normalize_origin(s: &str) -> Result<String, String> {
+    normalize(s, false)
+}
+
+/// The origin a client uses to reach a proxy, as an operator states it. The shape rules
+/// are those of [`normalize_origin`]. `http://` is allowed for any host, because a proxy
+/// can serve plain HTTP inside a private network. The value only labels the proxy; it is
+/// never connected to and never used for routing or security.
+pub fn normalize_client_origin(s: &str) -> Result<String, String> {
+    if s.len() > MAX_CLIENT_ORIGIN_LEN {
+        return Err("origin is too long".into());
+    }
+    normalize(s, true)
+}
+
+fn normalize(s: &str, http_any_host: bool) -> Result<String, String> {
     let (scheme, rest) = s
         .split_once("://")
         .ok_or("origin must be scheme://host[:port]")?;
@@ -28,7 +46,7 @@ pub fn normalize_origin(s: &str) -> Result<String, String> {
         return Err("origin must not contain a path, query or fragment".into());
     }
     let (host, port) = split_host_port(rest)?;
-    if scheme == "http" && !is_loopback_host(&host) {
+    if scheme == "http" && !http_any_host && !is_loopback_host(&host) {
         return Err("http:// origins are allowed only for loopback hosts".into());
     }
     let default_port = if scheme == "http" { 80 } else { 443 };
@@ -36,11 +54,6 @@ pub fn normalize_origin(s: &str) -> Result<String, String> {
         Some(p) if p != default_port => format!("{scheme}://{host}:{p}"),
         _ => format!("{scheme}://{host}"),
     })
-}
-
-/// Stub (red).
-pub fn normalize_client_origin(_s: &str) -> Result<String, String> {
-    Err("not implemented".into())
 }
 
 pub fn split_host_port(authority: &str) -> Result<(String, Option<u16>), String> {
@@ -284,6 +297,13 @@ mod tests {
         ] {
             assert!(normalize_client_origin(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn client_origin_length_is_capped() {
+        let host = |n: usize| format!("https://{}.example.com", "a".repeat(n));
+        assert!(normalize_client_origin(&host(60)).is_ok());
+        assert!(normalize_client_origin(&host(MAX_CLIENT_ORIGIN_LEN)).is_err());
     }
 
     #[test]

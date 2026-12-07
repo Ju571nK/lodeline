@@ -306,6 +306,7 @@ cursor `{v:1, after_proxy_id, filter_hash}` (unique key, no tie-breaker needed).
 | Field | Meaning |
 |---|---|
 | `proxy_id`, `display_name` | registration |
+| `client_origin` | optional; the `scheme://host[:port]` that clients use to reach the proxy, set by the operator at registration or later through `POST /v1/proxies/{id}/client-origin`. Left out when unset. The proxy does not report it, and the server never connects to it or uses it for routing or security |
 | `connection_state` | `connected` \| `disconnected` \| `never_connected`, derived at read: `connected` when `now − last_seen ≤ stale_after`. Never stored |
 | `last_seen` | server time of the last authenticated contact (heartbeat or accepted ingest) |
 | `desired_revision`, `applied_revision` | desired is the server's current revision; applied is proxy-reported |

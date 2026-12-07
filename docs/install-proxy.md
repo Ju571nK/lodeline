@@ -360,7 +360,13 @@ lodeline-server proxy fingerprint "${CONN[@]}" --token-file mgmt-identity.token 
   --proxy-id px-example-01 --cert-file proxy.crt
 ```
 
-After step 2 the entry is active. Next, the config. Write `config-put.json`, with the
+After step 2 the entry is active. Optionally, record the origin that clients use to reach the proxy:
+add `--client-origin https://proxy.example.com` to `register`, or run
+`lodeline-server proxy client-origin "${CONN[@]}" --token-file mgmt-identity.token --proxy-id px-example-01
+--client-origin https://proxy.example.com` later (`--clear` removes it). It is a label for the read API:
+the server never connects to it, and it is not used for routing or security.
+
+Next, the config. Write `config-put.json`, with the
 verifier from section 6.1 in place of the placeholder:
 
 ```json

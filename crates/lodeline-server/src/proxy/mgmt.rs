@@ -58,6 +58,8 @@ pub enum MgmtRoute {
     Disable,
     Enable,
     Retire,
+    /// `POST /v1/proxies/{id}/client-origin`: set or clear the client origin.
+    ClientOrigin,
     /// `PUT /v1/proxies/{id}/config` (`GET` on the same path is a proxy route).
     ConfigPut,
     /// `POST /v1/proxies/{id}/metadata/{metadata_ref}/delete-content` (R1).
@@ -79,6 +81,7 @@ impl MgmtRoute {
             MgmtRoute::Disable => "proxy.disable",
             MgmtRoute::Enable => "proxy.enable",
             MgmtRoute::Retire => "proxy.retire",
+            MgmtRoute::ClientOrigin => "proxy.client_origin_set",
             MgmtRoute::ConfigPut => "proxy.config_put",
             MgmtRoute::DeleteContent => "proxy.metadata_content_delete",
         }
@@ -97,6 +100,7 @@ pub fn route_of(path: &str) -> Option<(MgmtRoute, Option<&str>)> {
         "disable" => MgmtRoute::Disable,
         "enable" => MgmtRoute::Enable,
         "retire" => MgmtRoute::Retire,
+        "client-origin" => MgmtRoute::ClientOrigin,
         "config" => MgmtRoute::ConfigPut,
         _ => match verb
             .strip_prefix("metadata/")
@@ -305,6 +309,24 @@ async fn denied(ctx: Arc<ProxyContext>, entry: AuditEntry, code: ErrorCode) -> R
 struct RegisterBody {
     proxy_id: String,
     display_name: String,
+    #[serde(default)]
+    client_origin: Option<String>,
+}
+
+/// The field is required: `{}` is refused, `{"client_origin":null}` clears.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClientOriginBody {
+    #[serde(deserialize_with = "Option::deserialize")]
+    client_origin: Option<String>,
+}
+
+/// The normal form of an operator-stated client origin, or `None` when it is
+/// not an origin.
+fn normalized_origin(origin: Option<&str>) -> Result<Option<String>, ()> {
+    origin
+        .map(|o| lodeline_proxy_api::origin::normalize_client_origin(o).map_err(|_| ()))
+        .transpose()
 }
 
 #[derive(Deserialize)]
@@ -322,6 +344,8 @@ pub struct ProxyView {
     pub state: ProxyState,
     pub fp_current: Option<String>,
     pub fp_next: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_origin: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -334,6 +358,7 @@ impl From<&ProxyRecord> for ProxyView {
             state: r.state,
             fp_current: r.fp_current.clone(),
             fp_next: r.fp_next.clone(),
+            client_origin: r.client_origin.clone(),
             created_at: r.created_at.clone(),
             updated_at: r.updated_at.clone(),
         }
@@ -406,6 +431,9 @@ impl Actor<'_> {
         replaced: Option<String>,
     ) -> Result<(), Box<Response>> {
         let mut e = self.entry(&new.proxy_id, None, 200);
+        if self.route == MgmtRoute::ClientOrigin && new.client_origin.is_none() {
+            e.action = "proxy.client_origin_clear".into();
+        }
         e.replaced_fingerprint = replaced;
         e.from_state = old.map(|r| state_str(r.state).into());
         e.to_state = Some(state_str(new.state).into());
@@ -468,11 +496,15 @@ fn perform(
         if !is_dns_label(&b.proxy_id) || !name_ok {
             return actor.deny("", ErrorCode::SemanticInvalid, None);
         }
+        let Ok(client_origin) = normalized_origin(b.client_origin.as_deref()) else {
+            return actor.deny("", ErrorCode::SemanticInvalid, None);
+        };
         let txn = ctx.registry.begin();
         if let Some(existing) = txn.get(&b.proxy_id) {
             return actor.deny(&b.proxy_id, ErrorCode::AlreadyExists, Some(existing.state));
         }
-        let new = lifecycle::new_pending(&b.proxy_id, &b.display_name, &now);
+        let mut new = lifecycle::new_pending(&b.proxy_id, &b.display_name, &now);
+        new.client_origin = client_origin;
         if let Err(r) = actor.pre_commit(None, &new, None, None) {
             return *r;
         }
@@ -503,6 +535,15 @@ fn perform(
                 lifecycle::add_fingerprint(&cur, &fp, owner.as_deref(), &now),
                 Some(fp),
             )
+        }
+        MgmtRoute::ClientOrigin => {
+            let origin = serde_json::from_slice::<ClientOriginBody>(body)
+                .map_err(|_| ())
+                .and_then(|b| normalized_origin(b.client_origin.as_deref()));
+            let Ok(origin) = origin else {
+                return actor.deny(id, ErrorCode::SemanticInvalid, Some(cur.state));
+            };
+            (lifecycle::set_client_origin(&cur, origin, &now), None)
         }
         MgmtRoute::Disable => (lifecycle::disable(&cur, &now), None),
         MgmtRoute::Enable => (lifecycle::enable(&cur, &now), None),
@@ -629,6 +670,7 @@ id_handler!(fingerprints, MgmtRoute::Fingerprints);
 id_handler!(disable, MgmtRoute::Disable);
 id_handler!(enable, MgmtRoute::Enable);
 id_handler!(retire, MgmtRoute::Retire);
+id_handler!(client_origin, MgmtRoute::ClientOrigin);
 
 #[derive(Deserialize)]
 pub struct AuditQuery {
@@ -668,6 +710,7 @@ pub fn router(ctx: Arc<ProxyContext>, read_token: ReadToken) -> Router {
         .route("/v1/proxies/:proxy_id/disable", post(disable))
         .route("/v1/proxies/:proxy_id/enable", post(enable))
         .route("/v1/proxies/:proxy_id/retire", post(retire))
+        .route("/v1/proxies/:proxy_id/client-origin", post(client_origin))
         .route(
             "/v1/proxies/:proxy_id/metadata/:metadata_ref/delete-content",
             post(delete_content_handler),
@@ -705,6 +748,11 @@ mod tests {
             route_of("/v1/proxies/px/config"),
             Some((MgmtRoute::ConfigPut, Some("px")))
         );
+        assert_eq!(
+            route_of("/v1/proxies/px/client-origin"),
+            Some((MgmtRoute::ClientOrigin, Some("px")))
+        );
+        assert_eq!(MgmtRoute::ClientOrigin.action(), "proxy.client_origin_set");
         assert_eq!(route_of("/v1/proxies/px/disable/x"), None);
         assert_eq!(
             route_of("/v1/proxies/px/metadata/r1/delete-content"),
@@ -727,6 +775,7 @@ mod tests {
             MgmtRoute::Fingerprints,
             MgmtRoute::Enable,
             MgmtRoute::Retire,
+            MgmtRoute::ClientOrigin,
             MgmtRoute::DeleteContent,
         ] {
             assert_eq!(r.required_scope(), Scope::Identity);
