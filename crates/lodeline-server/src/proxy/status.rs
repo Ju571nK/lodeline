@@ -532,10 +532,27 @@ mod tests {
     }
 
     fn stored_caps(e: &ProxyEntry) -> Option<Value> {
-        serde_json::to_value(e.status.as_ref().unwrap())
+        serde_json::to_value(e)
             .unwrap()
             .get("capabilities")
             .cloned()
+    }
+
+    #[test]
+    fn the_stored_status_snapshot_never_carries_capabilities() {
+        let cur = ProxyEntry::default();
+        let (e1, _) = run(&cur, report_caps(E1, 5, Some(json!(["policy_v1"]))), NOW).unwrap();
+        let file = serde_json::to_value(&e1).unwrap();
+        assert_eq!(file["capabilities"], json!(["policy_v1"]));
+        assert!(file["status"].get("capabilities").is_none(), "{file}");
+        // The snapshot parses as the shape an older server reads, and an entry
+        // written before the entry field existed loads with none.
+        let st: ProxyStatus = serde_json::from_value(file["status"].clone()).unwrap();
+        assert!(st.capabilities.is_none());
+        let mut legacy = file.clone();
+        legacy.as_object_mut().unwrap().remove("capabilities");
+        let loaded: ProxyEntry = serde_json::from_value(legacy).unwrap();
+        assert_eq!(stored_caps(&loaded), None);
     }
 
     #[test]

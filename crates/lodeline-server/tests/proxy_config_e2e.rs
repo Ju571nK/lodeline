@@ -1266,10 +1266,11 @@ async fn capabilities_survive_a_restart() {
     report_policy_v1(&fx, &px).await;
     let reopened =
         lodeline_server::proxy::store::ProxyStore::open(&fx.p("proxy-state.json")).unwrap();
-    let status = reopened.entry("pxa").unwrap().status.unwrap();
-    assert_eq!(
-        serde_json::to_value(&status).unwrap()["capabilities"],
-        serde_json::json!(["policy_v1"])
+    let file = serde_json::to_value(reopened.entry("pxa").unwrap()).unwrap();
+    assert_eq!(file["capabilities"], serde_json::json!(["policy_v1"]));
+    assert!(
+        file["status"].get("capabilities").is_none(),
+        "an older server refuses a status snapshot that carries the field"
     );
 }
 
