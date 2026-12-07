@@ -2822,6 +2822,13 @@ mod tests {
         serde_json::from_slice(&bytes).unwrap()
     }
 
+    #[test]
+    fn report_lists_the_policy_v1_capability() {
+        let mut b = StatusBuilder::new("px-1", &uid(5000));
+        let v = built(&mut b);
+        assert_eq!(v["capabilities"], serde_json::json!(["policy_v1"]));
+    }
+
     /// The report carries the spool's real numbers and its tail sequence, not
     /// the placeholders (F13/AC-06, AC-12).
     #[tokio::test]

@@ -523,6 +523,51 @@ mod tests {
         parse_status(&serde_json::to_vec(&v).unwrap()).unwrap()
     }
 
+    fn report_caps(epoch: &str, seq: i64, caps: Option<Value>) -> ProxyStatus {
+        let mut v = serde_json::to_value(report(epoch, seq, vec![])).unwrap();
+        if let Some(c) = caps {
+            v["capabilities"] = c;
+        }
+        parse_status(&serde_json::to_vec(&v).unwrap()).unwrap()
+    }
+
+    fn stored_caps(e: &ProxyEntry) -> Option<Value> {
+        serde_json::to_value(e.status.as_ref().unwrap())
+            .unwrap()
+            .get("capabilities")
+            .cloned()
+    }
+
+    #[test]
+    fn the_latest_applied_status_decides_the_stored_capabilities() {
+        let cur = ProxyEntry::default();
+        let (e1, _) = run(&cur, report_caps(E1, 5, Some(json!(["policy_v1"]))), NOW).unwrap();
+        assert_eq!(stored_caps(&e1), Some(json!(["policy_v1"])));
+        // A higher sequence without the field replaces them: latest wins.
+        let (e2, r) = run(&e1, report_caps(E1, 6, None), NOW).unwrap();
+        assert!(r.state_applied);
+        assert_eq!(stored_caps(&e2), None);
+        // A new epoch applies and reports its own.
+        let (e3, _) = run(&e2, report_caps(E2, 1, Some(json!(["policy_v1"]))), NOW).unwrap();
+        assert_eq!(stored_caps(&e3), Some(json!(["policy_v1"])));
+    }
+
+    #[test]
+    fn a_status_that_is_not_applied_never_updates_the_capabilities() {
+        let cur = ProxyEntry::default();
+        let (e1, _) = run(&cur, report_caps(E1, 5, None), NOW).unwrap();
+        for seq in [4, 5] {
+            let (e2, r) = run(&e1, report_caps(E1, seq, Some(json!(["policy_v1"]))), NOW).unwrap();
+            assert!(!r.state_applied);
+            assert_eq!(stored_caps(&e2), None, "sequence {seq}");
+        }
+        // And the other way: an old report without the field keeps the field.
+        let (e3, _) = run(&e1, report_caps(E1, 6, Some(json!(["policy_v1"]))), NOW).unwrap();
+        let (e4, r) = run(&e3, report_caps(E1, 3, None), NOW).unwrap();
+        assert!(!r.state_applied);
+        assert_eq!(stored_caps(&e4), Some(json!(["policy_v1"])));
+    }
+
     fn ids(v: &[Uuid]) -> Vec<String> {
         v.iter().map(|u| u.as_str().to_string()).collect()
     }

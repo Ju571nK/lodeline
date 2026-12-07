@@ -504,7 +504,17 @@ async fn get_cfg(fx: &Fx, px: &Px, path: Option<&str>) -> Resp {
 }
 
 fn status_body(proxy_id: &str, epoch: &str, seq: u32, gaps: Vec<serde_json::Value>) -> String {
-    serde_json::json!({
+    status_body_caps(proxy_id, epoch, seq, gaps, None)
+}
+
+fn status_body_caps(
+    proxy_id: &str,
+    epoch: &str,
+    seq: u32,
+    gaps: Vec<serde_json::Value>,
+    capabilities: Option<serde_json::Value>,
+) -> String {
+    let mut body = serde_json::json!({
         "schema_version": 1, "report_id": uid(5000 + seq), "proxy_id": proxy_id,
         "epoch_id": epoch, "status_sequence": seq, "sent_at": "2026-10-11T00:00:00Z",
         "config": {"state": "none", "applied_revision": null,
@@ -516,8 +526,23 @@ fn status_body(proxy_id: &str, epoch: &str, seq: u32, gaps: Vec<serde_json::Valu
         "central": {"last_ingest_ack_at": null, "consecutive_failures": 0},
         "routes": [], "counters": {"auth_failures": [], "unmatched_cancels": []},
         "gaps": gaps, "last_assigned_sequence": 0,
-    })
-    .to_string()
+    });
+    if let Some(c) = capabilities {
+        body["capabilities"] = c;
+    }
+    body.to_string()
+}
+
+/// Reports `capabilities` the way a proxy does (epoch `EPOCH`, sequence `seq`).
+async fn report_caps(fx: &Fx, px: &Px, seq: u32, capabilities: Option<serde_json::Value>) -> Resp {
+    let body = status_body_caps(&px.id, EPOCH, seq, vec![], capabilities);
+    post_status(fx, px, &body).await
+}
+
+/// A proxy that can read per-route policy rules.
+async fn report_policy_v1(fx: &Fx, px: &Px) {
+    let r = report_caps(fx, px, 1, Some(serde_json::json!(["policy_v1"]))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
 }
 
 const EPOCH: &str = "00000000-0000-4000-8000-0000000000e1";
@@ -750,6 +775,7 @@ fn with_policy(mut body: serde_json::Value, rules: Vec<serde_json::Value>) -> se
 async fn policy_is_stored_served_and_audited_by_rule_id_and_enforcement_only() {
     let fx = Fx::new().await;
     let px = proxy(&fx, "pxa").await;
+    report_policy_v1(&fx, &px).await;
     let mut body = with_policy(
         spec("pxa", "tok-a"),
         vec![
@@ -997,6 +1023,7 @@ async fn invalid_policies_are_422_and_store_nothing() {
         "a refused PUT records no policy"
     );
     // The same route is still accepted at revision 0 with a valid policy.
+    report_policy_v1(&fx, &a).await;
     let body = with_policy(spec("pxa", "tok-a"), vec![good("ok")]);
     let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
     assert_eq!(r.status, 200);
@@ -1033,7 +1060,8 @@ fn at_every_list_bound(rules: usize) -> serde_json::Value {
 #[tokio::test]
 async fn one_rule_at_every_list_bound_fits_the_put_cap_and_two_do_not() {
     let fx = Fx::new().await;
-    proxy(&fx, "pxa").await;
+    let px = proxy(&fx, "pxa").await;
+    report_policy_v1(&fx, &px).await;
     let one = put_body(0, &at_every_list_bound(1));
     assert!(one.len() < 1024 * 1024, "one rule is {} bytes", one.len());
     let two = put_body(0, &at_every_list_bound(2));
@@ -1050,7 +1078,8 @@ async fn one_rule_at_every_list_bound_fits_the_put_cap_and_two_do_not() {
 #[tokio::test]
 async fn the_rule_limit_is_256_per_route_and_256_short_rules_fit_the_put_cap() {
     let fx = Fx::new().await;
-    proxy(&fx, "pxa").await;
+    let px = proxy(&fx, "pxa").await;
+    report_policy_v1(&fx, &px).await;
     let rules = |n: usize| -> Vec<serde_json::Value> {
         (0..n)
             .map(|i| {
@@ -1076,6 +1105,184 @@ async fn the_rule_limit_is_256_per_route_and_256_short_rules_fit_the_put_cap() {
     let r = put(&fx, "pxa", Some(T_CFG), &at_limit).await;
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     assert_eq!(fx.ctx.store.config("pxa").unwrap().config.revision.get(), 1);
+}
+
+fn one_rule_body() -> serde_json::Value {
+    with_policy(
+        spec("pxa", "tok-a"),
+        vec![rule(
+            "block-delete",
+            "would_deny",
+            serde_json::json!({"tools": ["delete_file"]}),
+        )],
+    )
+}
+
+async fn assert_refused_for_capability(fx: &Fx, body: &serde_json::Value, what: &str) {
+    let before = config_puts(fx).len();
+    let r = put(fx, "pxa", Some(T_CFG), &put_body(0, body)).await;
+    assert_eq!(
+        (r.status, r.code().as_str()),
+        (409, "invalid_state"),
+        "{what}: {}",
+        String::from_utf8_lossy(&r.body)
+    );
+    assert!(fx.ctx.store.config("pxa").is_none(), "{what}: stored");
+    let puts = config_puts(fx);
+    assert_eq!(puts.len(), before + 1, "{what}: one audit record");
+    let last = puts.last().unwrap();
+    assert_eq!(last["result"], "invalid_state", "{what}");
+    assert_eq!(last["http_status"], 409, "{what}");
+    assert!(
+        last.get("policy").is_none(),
+        "{what}: refused PUT records no policy"
+    );
+    assert!(last.get("to_revision").is_none(), "{what}");
+}
+
+#[tokio::test]
+async fn a_put_with_rules_is_refused_when_the_proxy_never_reported_capabilities() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    assert_refused_for_capability(&fx, &one_rule_body(), "no status at all").await;
+}
+
+#[tokio::test]
+async fn a_put_with_rules_is_refused_when_the_latest_status_lacks_policy_v1() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    assert_eq!(report_caps(&fx, &px, 1, None).await.status, 200);
+    assert_refused_for_capability(&fx, &one_rule_body(), "status without the field").await;
+    assert_eq!(
+        report_caps(&fx, &px, 2, Some(serde_json::json!([])))
+            .await
+            .status,
+        200
+    );
+    assert_refused_for_capability(&fx, &one_rule_body(), "empty capabilities").await;
+}
+
+#[tokio::test]
+async fn a_put_with_rules_is_accepted_once_the_proxy_reports_policy_v1() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    assert_eq!(report_caps(&fx, &px, 1, None).await.status, 200);
+    assert_refused_for_capability(&fx, &one_rule_body(), "before the report").await;
+    assert_eq!(
+        report_caps(&fx, &px, 2, Some(serde_json::json!(["policy_v1"])))
+            .await
+            .status,
+        200
+    );
+    let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &one_rule_body())).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(fx.ctx.store.config("pxa").unwrap().config.revision.get(), 1);
+}
+
+#[tokio::test]
+async fn a_put_without_rules_needs_no_status_and_no_capability() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &spec("pxa", "tok-a"))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let px = proxy(&fx, "pxb").await;
+    assert_eq!(
+        report_caps(&fx, &px, 1, Some(serde_json::json!([])))
+            .await
+            .status,
+        200
+    );
+    let r = put(&fx, "pxb", Some(T_CFG), &put_body(0, &spec("pxb", "tok-b"))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+}
+
+#[tokio::test]
+async fn the_capability_check_looks_at_every_route_that_carries_rules() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    // The rule sits on the second route; the first has no policy.
+    let mut body = spec("pxa", "tok-a");
+    let mut second = body["routes"][0].clone();
+    second["route_id"] = "r2".into();
+    second["upstream_id"] = "up2".into();
+    second["policy"] = serde_json::json!({"rules": [rule(
+        "late", "would_deny", serde_json::json!({"tools": ["x"]}))]});
+    body["routes"].as_array_mut().unwrap().push(second);
+    assert_refused_for_capability(&fx, &body, "rule on the second route").await;
+}
+
+#[tokio::test]
+async fn an_unapplied_status_does_not_change_the_capabilities() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    assert_eq!(report_caps(&fx, &px, 5, None).await.status, 200);
+    // Same epoch, lower sequence: accepted, state not applied.
+    let r = report_caps(&fx, &px, 4, Some(serde_json::json!(["policy_v1"]))).await;
+    assert_eq!(r.status, 200);
+    assert!(
+        !lodeline_proxy_api::parse_status_response(&r.body)
+            .unwrap()
+            .state_applied
+    );
+    assert_refused_for_capability(&fx, &one_rule_body(), "stale status with the field").await;
+}
+
+#[tokio::test]
+async fn the_latest_applied_status_decides_and_a_downgrade_is_refused() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    report_policy_v1(&fx, &px).await;
+    assert_eq!(report_caps(&fx, &px, 2, None).await.status, 200);
+    assert_refused_for_capability(&fx, &one_rule_body(), "latest status dropped the field").await;
+}
+
+#[tokio::test]
+async fn an_unknown_capability_token_is_a_422_and_stores_nothing() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    for (n, caps) in [
+        serde_json::json!(["policy_v2"]),
+        serde_json::json!(["policy_v1", "policy_v1"]),
+        serde_json::json!(null),
+        serde_json::json!("policy_v1"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = report_caps(&fx, &px, 10 + n as u32, Some(caps.clone())).await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (422, "semantic_invalid"),
+            "{caps}"
+        );
+    }
+    assert!(fx.ctx.store.entry("pxa").unwrap().status.is_none());
+}
+
+#[tokio::test]
+async fn capabilities_survive_a_restart() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    report_policy_v1(&fx, &px).await;
+    let reopened =
+        lodeline_server::proxy::store::ProxyStore::open(&fx.p("proxy-state.json")).unwrap();
+    let status = reopened.entry("pxa").unwrap().status.unwrap();
+    assert_eq!(
+        serde_json::to_value(&status).unwrap()["capabilities"],
+        serde_json::json!(["policy_v1"])
+    );
+}
+
+#[tokio::test]
+async fn a_status_body_without_capabilities_is_still_accepted_and_stored_without_the_field() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    assert_eq!(report_caps(&fx, &px, 1, None).await.status, 200);
+    let status = fx.ctx.store.entry("pxa").unwrap().status.unwrap();
+    assert!(serde_json::to_value(&status)
+        .unwrap()
+        .get("capabilities")
+        .is_none());
 }
 
 #[tokio::test]
