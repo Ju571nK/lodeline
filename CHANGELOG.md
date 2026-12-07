@@ -1,9 +1,24 @@
+# Changelog
+
+All notable changes to Lodeline are recorded here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the workspace and
+`apps/manager` use a single SemVer version across all crates. Full release notes for tagged
+releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline/releases).
+
 ## [Unreleased]
+
+## [0.24.4] - 2026-12-07
+
+**Upgrade.** Scores do not change for the same files: no scoring rule or parser rule changed since 0.24.3. The server's proxy registry record gains an optional `client_origin`, set by the operator with `lodeline-server proxy register --client-origin` or changed or cleared with `lodeline-server proxy client-origin`; the server stores it and does not take it from the proxy, it is not used for routing or security, and the API leaves it out when unset (#851). A registry file that 0.24.3 wrote loads unchanged (#851). To roll back to 0.24.3 after you set one, a 0.24.3 server starts and ignores the field, but the next time it writes the registry file it writes the file without the field, so set it again after you upgrade again (#851). The console shows on host and proxy pages which hosts have an MCP client configured for a proxy, as configuration and not proof of calls (#852). The proxy wire format, the events, the ledger and the agent are unchanged since 0.24.3 (#849 to #852).
 
 ### Added
 
-- The console shows which MCP clients are configured to use a registered proxy. A host page lists the proxies whose `client_origin` a client config on that host names, and a proxy page lists the hosts with such a config. This is configuration only, not proof that the client ran or reached the proxy, and a URL with no scheme never matches.
-- An operator can record the client-facing origin of a proxy (`scheme://host[:port]`) with `lodeline-server proxy register --client-origin` or the new `proxy client-origin` command (`--clear` removes it); the server stores it in the proxy registry, writes `proxy.client_origin_set` and `proxy.client_origin_clear` records to the management audit, and shows it on `GET /v1/proxies` and `GET /v1/proxies/{id}` as `client_origin`, left out when unset. The proxy does not report it, nothing connects to it, and it is not used for routing or security.
+- The console shows which MCP clients are configured to use a registered proxy. A host page lists the proxies whose `client_origin` a client config on that host names, and a proxy page lists the hosts with such a config. This is configuration only, not proof that the client ran or reached the proxy, and a URL with no scheme never matches. (#852)
+- An operator can record the client-facing origin of a proxy (`scheme://host[:port]`) with `lodeline-server proxy register --client-origin` or the new `proxy client-origin` command (`--clear` removes it); the server stores it in the proxy registry, writes `proxy.client_origin_set` and `proxy.client_origin_clear` records to the management audit, and shows it on `GET /v1/proxies` and `GET /v1/proxies/{id}` as `client_origin`, left out when unset. The proxy does not report it, nothing connects to it, and it is not used for routing or security. (#851)
+
+### Documentation
+
+- The proxy docs record the first measured baseline on a 4 vCPU x86_64 host as a single run and not a guarantee, say that the spool keeps acknowledged records for 24 hours and removes them first when space runs short, and say that the added median latency has a floor set by the fsync of the start record under `state_dir`. (#849, #850)
 
 ## [0.24.3] - 2026-12-04
 
