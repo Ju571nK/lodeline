@@ -26,9 +26,34 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 | 2025-06-18 — (a) client `initialize`가 제시 | 그대로 upstream에 전달하고 upstream 응답 revision으로 판단한다. 2025-11-25면 정상, 2025-06-18이면 (c) | decided | decisions.md "2025-06-18 downstream 입력" (a). codex-cli의 제시는 measured |
 | 2025-06-18 - (b) initialize 이후 `MCP-Protocol-Version`이 협상된 2025-11-25와 다름 | 400 거절. modern 요청으로 분류하지 않는다. HTTP 400과 빈 body, upstream 호출 0회, 감사는 `protocol_error`/`not_sent`이며 저장되는 reason은 없다(새 reason kind 없음) | decided | 같은 행 (b). contracts/README.md "P1 method 범위와 route 거절 응답"에 반영. 2026-11-28 소유자 결정 Q10으로 확정된 계약이다. 시험: `crates/lodeline-proxy/tests/mcp_relay.rs`의 `missing_or_legacy_version_header_after_initialize_is_an_empty_400`(응답, upstream 호출 수), `crates/lodeline-proxy/src/invocation_sink.rs`의 `a_version_header_refusal_is_stored_as_protocol_error_not_sent_without_a_reason`(저장된 기록). 같은 응답은 `crates/lodeline-proxy/tests/sessions_http.rs`의 `proxy_session_is_private_bound_and_protocol_is_checked_after_auth`도 본다 |
 | 2025-06-18 — (c) upstream이 2025-06-18로 응답 | 미지원. route unsupported, 런타임이면 M2 거절(아래 마지막 행). 2025-06-18 추가는 fixture·계약 상수·scope key·독립 리뷰를 갖춘 별도 작업 | decided | D-01 M2, D-05 |
-| 2026-07-28 modern 요청 (`server/discover`, `_meta`의 `io.modelcontextprotocol/protocolVersion`, 허용 목록 밖 `MCP-Protocol-Version`) | 인증 후 upstream에 전달하지 않고 HTTP 400 + empty body. `-32022`/`-32020`/`-32601`을 내보내지 않는다 | decided | D-01 B1. Claude Code가 fixture의 empty-body 400 뒤 `initialize` 2025-11-25로 대체함은 measured(proxy 경유 아님) |
+| 2026-07-28 modern 요청 (`server/discover`, `_meta`의 `io.modelcontextprotocol/protocolVersion`, 허용 목록 밖 `MCP-Protocol-Version`) | 인증 후 upstream에 전달하지 않고 HTTP 400 + empty body. `-32022`/`-32020`/`-32601`을 내보내지 않는다. 2026-12-08 갱신: 이 행은 `era: legacy` route에는 계속 적용되고, `modern`/`dual` route를 만드는 슬라이스 S4 전까지는 모든 route에 적용된다(아래 1a절) | decided | D-01 B1. Claude Code가 fixture의 empty-body 400 뒤 `initialize` 2025-11-25로 대체함은 measured(proxy 경유 아님) |
 | initialize 이후 `MCP-Protocol-Version` 누락 | 400 거절(의도적 엄격성). rmcp 0.16 client는 P1 미지원. HTTP 400과 빈 body, upstream 호출 0회, 감사는 `protocol_error`/`not_sent`이며 저장되는 reason은 없다(새 reason kind 없음) | decided | m5. Claude·codex는 이후 모든 요청에 헤더 전송(measured). 2026-11-28 소유자 결정 Q10으로 확정된 계약이다. 시험은 위 (b) 행과 같다 |
 | upstream initialize 응답 revision이 허용 목록 밖 | route unsupported 표시. 런타임이면 downstream에 전달하지 않고 upstream session DELETE, initialize id에 고정 `-32603` (contracts/README.md "P1 method 범위와 route 거절 응답"에 반영, decisions.md "런타임 route 거절 응답") | decided | M2, "런타임 route 거절 응답" |
+
+## 1a. MCP 2026-07-28 계획 행 (2026-12-08, 구현 없음)
+
+이 절의 모든 행은 **planned**이며 라벨은 `decided`다. 소유자가 2026-12-08에 정했고([decisions.md](decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"), 구현·시험·client 측정은 아직 없다. `measured`로 올릴 수 있는 것은 실제 client와 proxy로 확인한 뒤(슬라이스 S8)뿐이다. 명세 문구는 2026-12-08에 읽은 2026-07-28 changelog, Streamable HTTP, versioning, cancellation, schema 쪽이 근거이며 `documented`다. 위 1절의 행은 바뀌지 않는다: 아무 route도 `era`를 정하지 않으면 지금과 같다. 계약은 [contracts/README.md](contracts/README.md) "Modern-era routes (N4b)", [contracts/control-plane.md](contracts/control-plane.md) 5.3a·6.1b다.
+
+| 항목 | 계획된 처리 | 라벨 | 근거 / 비고 |
+|---|---|---|---|
+| 지원 revision | legacy 2025-11-25는 지금처럼. 2026-07-28은 `era`가 `modern`/`dual`인 route에서만, 실제 client 증명(S8) 뒤 | decided (planned) | Q9(지원 revision). 어떤 client도 이 proxy로 2026-07-28을 시험하지 않았다(not run) |
+| route `era` | `legacy`(기본, 지금 동작), `modern`, `dual`. route의 선택 필드, 되돌리기는 `legacy` | decided (planned) | control-plane.md 6.1b. 새 wire 항목 |
+| 세션 | modern 경로에 세션 표 없음. `Mcp-Session-Id`는 무시하고 만들지 않으며 전달하지 않는다 | decided (planned) | 5.3a. 명세: modern 서버는 무시한다(documented) |
+| GET, DELETE | `modern` route는 인증 후 405(`Allow: POST`). `dual` route의 DELETE는 legacy 세션 종료 | decided (planned) | 5.3a. 명세의 405는 documented |
+| `Last-Event-ID` | 무시하고 전달하지 않는다 | decided (planned) | 명세: 재개 없음(documented) |
+| `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` | 본문과 대조해 어긋나면 HTTP 400 `-32020`. 정책(`would_deny`)보다 먼저 본다. Base64 sentinel은 풀어서 비교 | decided (planned) | N4b 2·3. 기록은 `protocol_error`/`not_sent`, 새 reason 없음 |
+| 지원하지 않는 버전 | 헤더와 `_meta`가 같고 날짜 모양이면 HTTP 400 `-32022`(`supported`, `requested`) | decided (planned) | N4b 4. `-32021`은 proxy가 보내지 않는다 |
+| `server/discover` | 그대로 중계, `cacheScope`·`ttlMs` 불변 | decided (planned) | N4b 5. Method vocabulary에 새 값 없음(method `unknown`) |
+| `subscriptions/listen` | 고정 오류(HTTP 404 `-32601`)로 거절, unsupported로 기록 | decided (planned) | 소유자 결정 6. N4b 7 |
+| tasks | modern route에서도 미지원(`tasks/*` 거절) | decided (planned) | 소유자 결정 7. N4b 7 |
+| MRTR `input_required` | 중계. completion은 `unknown`/`sent`, 재시도는 별도 invocation | decided (planned) | 소유자 결정 7. N4b 8 |
+| 연결 끊김 | 취소로 본다. upstream 요청을 닫고 `unknown`/`sent`(cause client gone)로 기록. `cancel_requested`는 없다 | decided (planned) | N4b 6. 명세: 스트림을 닫는 것이 취소(documented) |
+| SSE 응답 헤더 | `X-Accel-Buffering: no` | decided (planned) | 5.3a. 명세의 SHOULD(documented), proxy가 직접 설정하는 것은 추론 |
+| route health | `modern` route는 `server/discover` 확인(S6) | decided (planned) | N4b 9 |
+| event·registry 값 | `protocol_version`에 `2026-07-28` 추가. 서버·콘솔이 먼저 받는다. 옛 서버는 그 start를 422로 거절한다 | decided (planned) | N4b 10 |
+| Claude Code | 2026-07-28을 먼저 시도하고 400 뒤 `initialize`로 대체한다고 changelog에 있다 | documented | 2026-12-08 changelog 조사. 이 proxy 경유 modern 시험은 없다(not run) |
+| Codex | 기본은 legacy, modern은 기본 꺼진 플래그 뒤 | documented | 2026-12-08 이슈와 릴리스 조사. 측정하지 않음 |
+| Cursor | 알 수 없음. S4 전에 작은 조사를 한다(소유자 로그인 필요) | unverified | 소유자 결정 8 |
 
 ## 2. 기능별 처리
 
@@ -99,3 +124,18 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 | 서버 → client 요청과 client 응답 | bytes 그대로 중계, client 응답이 malformed로 거절되지 않음. 이벤트 없음 |
 | 세션 DELETE | 같은 principal·route면 upstream DELETE 1회. 다른 principal·존재하지 않는 session은 동일한 404 |
 | undecided 행 | 시험 불가. 결정 후 행을 갱신해야 AC-15를 통과한다 |
+
+### 5a. AC-15 계획 행 (MCP 2026-07-28, 모두 planned, 시험 없음)
+
+| 입력 | 기대 결과 |
+|---|---|
+| `legacy` route, modern 요청, 인증됨 | 위 5절 첫 행과 같다: HTTP 400, 빈 body, upstream 호출 0 |
+| `modern` route, 헤더와 본문이 일치하는 `tools/call` | upstream 호출 1, 응답 중계, start의 `protocol_version`은 `2026-07-28` |
+| `modern` route, `Mcp-Name`이 본문의 `params.name`과 다름 | HTTP 400 `-32020`, upstream 호출 0, `would_deny` 평가 없음, `protocol_error`/`not_sent`(reason 없음) |
+| `modern` route, 인증 없음 | 401, 다른 검사 없음 |
+| `modern` route, `initialize` | HTTP 400 `-32020`, 메시지에 지원 버전 이름, upstream 호출 0 |
+| `modern` route, GET 또는 DELETE | 405 `Allow: POST`, upstream 호출 0 |
+| `modern` route, `Mcp-Session-Id` 포함 | 세션 조회 없이 처리, 응답에 `Mcp-Session-Id` 없음 |
+| `dual` route, `initialize` | legacy 세션 수립(지금과 같음) |
+| `subscriptions/listen`, `tasks/*` | HTTP 404 `-32601`, upstream 호출 0 |
+

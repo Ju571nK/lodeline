@@ -239,6 +239,22 @@ Cross-principal isolation: a session, stream, and `Last-Event-ID` resume are bou
 
 Each row requires a rejection or stripping test (decisions.md M3).
 
+#### 5.3a Modern-path rows (planned: routes with `era` `modern` or `dual`, slice S4; decided 2026-12-08)
+
+Nothing here changes a `legacy` route. A route with `era: legacy` keeps every row above, including the `Mcp-Session-Id` and `Last-Event-ID` rows. On a `dual` route a request takes this table only when it carries a modern marker (6.1b). Spec statements below were read on 2026-12-08 at the 2026-07-28 Streamable HTTP, versioning and cancellation pages; a sentence the pages do not state is marked `[inferred]`.
+
+| Direction | Item | Handling on the modern path | Status |
+|---|---|---|---|
+| Request | `Mcp-Session-Id` | Ignored: no lookup, no session table, no binding, never forwarded (the request strip list already drops it). The proxy never mints or echoes one, and an upstream `Mcp-Session-Id` is dropped by the response allowlist above. The spec says a modern-only server ignores it and does not mint or echo ids. | decided |
+| Request | `Last-Event-ID` | Ignored and not forwarded (the strip list above). The spec says streams are not resumable. | decided |
+| Request | `GET` | After authentication and Origin: 405 with `Allow: POST`, upstream not contacted, no invocation event. The spec says a modern-only server answers GET with 405. | decided |
+| Request | `DELETE` | Same as GET on a `modern` route. On a `dual` route a DELETE is a legacy session end and follows 5.3 unchanged: the request has no body, so the era cannot be read from its shape. | decided |
+| Request | `Origin`, `Host`, `Authorization`, `Cookie`, `Forwarded`, `User-Agent` | Unchanged from the rows above, checked in the same places and order. | decided |
+| Request | `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` | Checked against the body before any policy and before dispatch, then forwarded untouched. Rules, order and error bodies: contracts/README.md "Modern-era routes (N4b)". | decided |
+| Request | `Mcp-Param-*` | Forwarded untouched, never read, never validated, never recorded. The proxy keeps no tool schema for `x-mcp-header` and reads no arguments. The upstream validates them as the spec requires of a server that processes the body. `[inferred]` | decided |
+| Response | `X-Accel-Buffering` | Added to the response allowlist as a forwarded upstream header, and set by the proxy to `no` on every `text/event-stream` response of a modern-path call when the upstream did not send it. The spec says a server SHOULD send it; a proxy that buffers or drops it would defeat it. The proxy's own response is the one a client sees, so the proxy sets it. `[inferred]` | decided |
+| Response | `Cache-Control`, `Vary` | Forwarded as today. A `cacheScope` or `ttlMs` in a body is never read or changed (relay-first). | decided |
+
 ### 5.4 Upstream 401/403 mapping (recommended)
 
 Return HTTP 200 `application/json` with a JSON-RPC error `-32603`, a fixed message, no `data`, echoing nothing except the request `id`.
@@ -275,6 +291,7 @@ ProxyConfig {
   allowed_origins: [string],
   routes: [ { route_id, upstream_id, upstream_url,
               upstream_protocol: "2025-11-25",
+              era?,                                 # "legacy" (default) | "modern" | "dual", section 6.1b
               credential_ref, credential_scope_id,   # scope id server-assigned
               allow_private_destination?, limits?,
               policy? } ],                          # P2 slice 1, section 6.1a
@@ -324,6 +341,35 @@ match:  { methods?: ["tools/call"], tools?: [string], tools_except?: [string], p
 | Upgrade order (D7 A) | Upgrade the **server first** (it must accept `policy` on PUT and the `decision` field on ingest), then every proxy, and only then add rules. This is documentation only in slice 1. An older proxy rejects a config with `policy` as an unknown field and keeps its last config until the TTL expires, which stops forwarding. An older server rejects a start event with `decision` as invalid. Slice 1 shipped without a check. The status `capabilities` check below now refuses a PUT with rules for a proxy that has not reported `policy_v1`. |
 | Capabilities (D7 B) | The proxy status body has an optional `capabilities` array (`proxy-status.schema.json`). The closed token set is `policy_v1`: the proxy reads per-route `policy` rules from the config document. The array holds at most 16 unique tokens and may be empty. Absent reads as empty, which is what a proxy that predates the field sends. An unknown token is refused with the whole report (422 `semantic_invalid`), like every other closed value of the status body, so a new token is another server-first upgrade. The current proxy always sends `["policy_v1"]`. |
 | Policy PUT guard (D7 B) | After the body checks and the retired check and before the revision check, a `PUT /v1/proxies/{id}/config` whose config has a route with policy rules is refused with 409 `invalid_state` unless the latest applied status of that proxy lists `policy_v1`. A proxy that never reported, and one whose latest applied status omits the field, are refused. A config with no rules is never refused by this check. The refusal goes through the same audit path as the other refusals (result `invalid_state`, no `policy` object). A status that was not applied (a sequence that is not higher, or an epoch the server has already seen) never changes the stored capabilities, and the latest applied status wins, so a proxy that is rolled back to a build without the field loses the capability on its next report. The server stores the latest applied capabilities as a field of the proxy entry in the proxy state file and strips them from the stored status snapshot, because a server that predates the field refuses a snapshot that carries it and would not start after a rollback; such a server ignores the entry field. They survive a server restart and no new file exists. After a rollback and a new upgrade the field is empty until the proxy's next applied report, so a PUT with rules is refused until then. A report refused with 422 or 409 stores nothing, so its capabilities are ignored. |
+
+### 6.1b Route era: MCP revision 2026-07-28 (planned, slices S2 to S7; owner decisions 2026-12-08)
+
+Decided in [decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)" (items 1 to 4). Nothing in this section is implemented, and nothing modern ships to users before the real-client proof (slice S8). Every route behaves as `legacy` today. The new wire item is the optional route field `era`.
+
+```text
+era?: "legacy" | "modern" | "dual"       # a field of routes[], beside upstream_protocol
+```
+
+| Rule | Detail |
+|---|---|
+| Placement | An optional field of a route in the config document. It travels with the same PUT, hash, revision, TTL and atomic apply as the rest of the config (6.2). There is no proxy-wide switch and no local bootstrap switch. |
+| Values | A closed enum: `legacy`, `modern`, `dual`. Any other value rejects the whole config on PUT (422 `semantic_invalid`) and at apply (`validation_failed`). |
+| Default and omission | Omitted means `legacy`. `legacy` is never serialized: the key is absent in the PUT body the server stores, in GET responses and in the hash input, as `allow_private_destination: false` is, so the wire format and hash of every existing config stay the same. A PUT that says `"era": "legacy"` is valid and reads back without the key. |
+| `upstream_protocol` | Unchanged: required, and its only value stays `2025-11-25`. It names the legacy revision of the route. A `modern` route does not read it. No new value is added to it; `era` carries the choice. |
+| `legacy` | Today's behavior, unchanged: `initialize`, the proxy session table, the m5 header rule and the B1 empty 400 for every modern marker. B1 stays on a `legacy` route forever, so a dual-era client that probes a legacy route falls back to `initialize` as the spec describes. |
+| `modern` | Only 2026-07-28 requests are served, statelessly, by the rules in 5.3a and contracts/README.md "Modern-era routes (N4b)". An `initialize` or a request with no modern marker is refused there with a modern error that names the supported version. |
+| `dual` | The proxy picks the era per request from the request's shape, and keeps no per-client or per-origin memory of it. A request is modern when it has any modern marker: `MCP-Protocol-Version` with a value that is not a known legacy revision (so `2026-07-28` and every unrecognised, duplicated or non-ASCII value), a body `_meta` key `io.modelcontextprotocol/protocolVersion`, or the method `server/discover`. Everything else is legacy and takes the legacy path entirely: `initialize` starts a proxy session, a request with a session id continues it, and the m5 and B1 rules apply as on a `legacy` route except that B1's modern markers are now served. A legacy-shaped request never receives a modern error, and a modern-shaped request never creates or uses a session. A header that names a legacy revision together with a modern `_meta` is modern-shaped and fails the header check (README N4b). This follows the spec's dual-era server rule: modern per-request `_meta` is served statelessly, and `initialize` selects legacy semantics scoped to the session. |
+| Rollback | Set `era: legacy` with a config PUT. The proxy applies it atomically at the next apply, and a call already in flight finishes under the table it started in, as 6.1a states for decisions. After the apply a modern-shaped request on that route gets the B1 empty 400 again. Proxy sessions of a `dual` route stay valid across a change to `legacy` (the route binding does not include `era`). Roll routes back to `legacy` before a server or proxy is rolled back to a build that predates the field (see Upgrade order). |
+| Registry and inventory | `era` is not part of any scope key, but the protocol version a call is observed under is (registry.md R4). A route moved from `legacy` to `modern` starts a new metadata scope for its tool list, so the baseline restarts and the old scope stops receiving observations. A `dual` route observed in both eras holds two scopes, one per `protocol_version`. `[inferred from the scope key in registry.md R4; slice S3 and S4 confirm it with a test]` |
+| Audit | The signed `proxy.config_put` record is unchanged by this contract. Whether it should list each route's `era` is not decided (decisions.md, open for the owner). |
+
+**Upgrade order.** Server and console first (they accept the value `2026-07-28` and the field `era`), then every proxy, then routes opt in with `era`, one route at a time. Rollback is `era: legacy` first, then a server or proxy downgrade. Why this order is safe or not, by component:
+
+- An older server rejects a config PUT that carries `era`, because the config document is closed (`wire_struct!` sets `deny_unknown_fields`, `crates/lodeline-proxy-api/src/macros.rs:12`; the PUT parse is `parse_config_put`, `crates/lodeline-server/src/proxy/config_api.rs:93`). An operator cannot opt a route in on a server that predates the field.
+- A server that predates the field and holds a stored config with `era` does not start: it validates every stored config at startup (`crates/lodeline-server/src/proxy/store.rs:262`, error `invalid stored config`). Hence "roll routes back to `legacy` first".
+- An older proxy rejects a fetched config that carries `era` for the same reason, keeps its last config and stops forwarding when the TTL ends (6.3). It reports `validation_failed`.
+- A proxy of slice S2 or S3 knows the field but does not act on it. Until slice S4 ships, such a proxy must treat any value other than `legacy` as an invalid config (`validation_failed`, previous config kept) rather than apply it as if it were `legacy`, so a route can never look modern while it still answers B1. Slice S4 is the change that widens the accepted values and makes the proxy act on them, in one PR.
+- Events and the older-server answer for the value `2026-07-28`: contracts/README.md "Modern-era routes (N4b)", item "Vocabulary".
 
 ### 6.2 Revisions and apply
 

@@ -74,6 +74,7 @@ P1 invocation started/completed와 nonterminal cancel_requested 관찰만 정의
 - producer는 정확한 schema를 지킨다. 새 버전은 consumer 지원 확인 후 보낸다.
   알 수 없는 schema_version/event_type은 수집에서 명시적으로 거절하고 producer가 spool을 유지한다.
 - 완료 이벤트가 먼저 수신되거나 시작만 남은 상태를 index가 표현할 수 있어야 한다.
+- **MCP 2026-07-28 (planned).** `invocation.started.protocol_version` gains the closed value `2026-07-28` in slice S2; the server and console accept it before any proxy emits it. A start that the proxy refuses before dispatch on a modern path keeps `method` and `protocol_version` both `unknown`. See "Modern-era routes (N4b)".
 - **would-deny 기록(P2 슬라이스 1, 소유자 결정 2026-12-02, W3).** `invocation.started` payload에만 선택 필드
   `decision: {kind: "would_deny", rule_id}`가 올 수 있다. `kind`는 값이 하나뿐인 닫힌 enum이고 `rule_id`는 적용된 config의
   규칙 id이며([control-plane.md 6.1a](control-plane.md)) 첫 번째로 맞은 규칙 하나만 적는다. tool 이름, 인자, 규칙 본문은 싣지 않는다.
@@ -249,6 +250,16 @@ HTTP 400과 빈 body, upstream 호출 0회, 감사는 `protocol_error`/`not_sent
 요구사항별 인수 기준은 [T-13d/T-12b2 계약](../t13d-t12b2.md)에 기록한다.
 지원 revision, 원문 보존, GET 405, 감사 vocabulary와 제품별 compatibility gate는 유지한다.
 
+## MCP 2026-07-28 (slices S2 to S7)
+
+Planned and not implemented. Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). Every route stays `legacy` until its operator sets `era`, and nothing modern ships to users before the real-client proof (S8). Where each topic lives:
+
+- Route `era` (`legacy`, `modern`, `dual`), `dual` selection by request shape, rollback, upgrade order: [control-plane.md 6.1b](control-plane.md) (S2 field, S4 behavior).
+- No session table, ignored `Mcp-Session-Id` and `Last-Event-ID`, GET and DELETE answers, SSE response headers: [control-plane.md 5.3a](control-plane.md) (S4, S7).
+- Check order against authentication, `Origin`, admission and `would_deny`; header checks; Base64 sentinel; error bodies and when `-32020`, `-32022` and `-32601` are sent; `server/discover`; disconnect; `subscriptions/listen` and tasks refusals; MRTR records; route health; the new enum value and the older-server answer: "Modern-era routes (N4b)" in the protocol section above (S2 to S7, per item).
+- Ledger and projection values: [ledger-and-query.md](ledger-and-query.md) L2. Registry version and scope key: [registry.md](registry.md) R1 and R4.
+- Support status of each behavior (`decided`, not `measured`): [support-matrix.md](../support-matrix.md). Slice plan: [execution.md](../execution.md).
+
 ## 미고정 계약 목록
 
 인증과 protocol 지원, 관리 DTO, inventory 저장/조회, heartbeat, configuration TTL,
@@ -310,7 +321,7 @@ missing, malformed, extension, or otherwise unlisted values become literal
 `unknown`, including on rejected calls. Do not echo, truncate, hash or attach
 an unknown original value in another event field or validation error.
 
-`protocol_version` is exactly `2025-11-25` or `unknown`. Emit the revision only
+`protocol_version` is exactly `2025-11-25` or `unknown` (planned: `2026-07-28` joins the enum in slice S2, see "Modern-era routes (N4b)"; no proxy emits it before slice S4). Emit the revision only
 from validated negotiated protocol context mapped to this audit vocabulary;
 otherwise emit literal `unknown`. An `initialize` start is always `unknown`
 (schema-enforced): the revision is negotiated only in the response. Never copy a proposed revision or an HTTP
@@ -511,6 +522,7 @@ the closure of any D item.
 P1 supports protocol revision `2025-11-25` only (D-01 direction from T-01; D-01
 is not closed by this). `protocol_version` remains a closed enum. A new revision
 is added as a new constant after its own review and is never matched by a pattern.
+The planned second constant, `2026-07-28`, and its per-route opt-in are specified in "Modern-era routes (N4b)" below (decided 2026-12-08, not implemented).
 
 - **Task augmentation in P1 (N10).** Supported routes never declare `tasks` (route-level
   refusal below). The 2025-11-25 tasks rule (Task Support and Handling 1) says a receiver
@@ -558,6 +570,7 @@ is added as a new constant after its own review and is never matched by a patter
     bytes and refused them for being unreadable within its bound. It is not the version
     reason either, because the answer's version is not known.
 - **Intercepted modern requests (D-01 B1, decisions.md "D-01 후속 결정", correction 4).**
+  Amended 2026-12-08: this rule applies to every `legacy` route (forever) and to every route until slice S4 ships. A `modern` or `dual` route serves these requests by "Modern-era routes (N4b)".
   Authentication is checked first. An unauthenticated request gets 401 and no B1
   handling. An authenticated request counts as modern-era if any of these holds:
   method `server/discover`; request `_meta` contains `io.modelcontextprotocol/protocolVersion`;
@@ -571,7 +584,7 @@ is added as a new constant after its own review and is never matched by a patter
   - The raw method, `_meta` value and header value are echoed nowhere.
 - **Client-visible errors for pre-dispatch refusals (m4).** These are standard
   JSON-RPC 2.0 codes from the legacy era. The modern-era codes `-32020`/`-32022`
-  are never used. Each error has a fixed `message`, no `data`, and echoes nothing
+  are never used on a `legacy` route (and on any route until slice S4). Each error has a fixed `message`, no `data`, and echoes nothing
   from the request apart from the JSON-RPC `id`.
 
   | Refusal | `code` | `message` | Why |
@@ -589,6 +602,94 @@ is added as a new constant after its own review and is never matched by a patter
   cancellation was observed. Neither outcome claims that execution stopped.
   This follows the documented 2025-11-25 cancellation semantics. Real-client behaviour
   is unverified, except that T-01 measured Claude Code sending `notifications/cancelled`.
+
+### Modern-era routes (N4b: MCP revision 2026-07-28, planned, slices S4 to S7)
+
+Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). **Nothing in this subsection is implemented.** Every route is `legacy` today, and the rules above (B1 empty 400 for every modern marker, `-32022`, `-32020` and `-32601`-with-404 never sent) stay in force on a `legacy` route forever and on every route until slice S4 ships. Nothing modern ships to users before the real-client proof (slice S8). The route field `era` and the `dual` selection rule are in [control-plane.md 6.1b](control-plane.md); the header and session rows are in [control-plane.md 5.3a](control-plane.md).
+
+Spec source, read on 2026-12-08: the 2026-07-28 changelog, Streamable HTTP, versioning, cancellation and schema pages under `https://modelcontextprotocol.io/specification/2026-07-28/`. A sentence they do not state is marked `[inferred]`. The proxy stays relay-first (D-01): it parses a copy, forwards the request bytes untouched, and writes only the refusals listed in item 4.
+
+**Index.** Each item names the slice that builds it.
+
+| Item | Where | Slice |
+|---|---|---|
+| Route `era`, `dual` selection, rollback, upgrade order | control-plane.md 6.1b | S2 (field), S4 (behavior) |
+| No session table, session id and `Last-Event-ID` ignored, GET and DELETE answers | control-plane.md 5.3a | S4 |
+| Check order, header checks, Base64 sentinel (items 2 and 3) | this subsection | S4, S5 |
+| Error bodies, `-32020`, `-32022`, `-32601` (item 4) | this subsection | S4 |
+| `server/discover` and `cacheScope` (item 5) | this subsection | S4 |
+| Disconnect while a call is in flight (item 6) | this subsection | S7 |
+| `subscriptions/listen` and `tasks/*` refusals (item 7) | this subsection | S4 |
+| MRTR records (item 8) | this subsection | S7 |
+| SSE response headers (control-plane.md 5.3a) | control-plane.md | S7 |
+| Route health on a modern route (item 9) | this subsection | S6 |
+| `2026-07-28` in events, ledger and registry; older-server answer (item 10) | this subsection, [ledger-and-query.md](ledger-and-query.md) L2, [registry.md](registry.md) R1 | S2, S3 |
+| `would_deny` and audit with confirmed names (item 2) | this subsection, control-plane.md 6.1a | S5 |
+
+**1. Request path.** A modern-path request has no session. The proxy keeps no session table for it, issues no `Mcp-Session-Id`, ignores an incoming one and forwards none (control-plane.md 5.3a). Each request is classified alone. There is no `initialize`: a request that would need one is refused by item 4. A `notifications/cancelled` POST on the modern path is relayed untouched like any other notification: no cancel matching, no `cancel_requested`, no counter, and `cancelled_before_dispatch` never applies on a modern path `[inferred: the spec defines no client-sent notification on HTTP and says closing the stream is the cancellation]`. Every other notification is relayed with no event, as on a legacy route, but the version header rule of item 3 applies to it, because the spec says every POST carries `MCP-Protocol-Version`. `Mcp-Method` is checked on a notification only when present.
+
+**2. Check order.** On a modern-path request each step ends the request, and a later step never runs. Steps 1, 2, 3, 5 and 6 are the unchanged P1 behavior.
+
+| Step | Check | Answer |
+|---|---|---|
+| 1 | header block size, route path, `Host` | 431, 404, 403 (unchanged) |
+| 2 | authentication (an unknown route answers like a failed authentication) | 401 (unchanged) |
+| 3 | `Origin` | 403 (unchanged) |
+| 4 | HTTP method: GET, DELETE (`modern` route) or any method other than POST | 405 with `Allow: POST`, no event |
+| 5 | admission permits (queue depth 0) | 429 (unchanged) |
+| 6 | body read under the request limit, then one classify pass over the copy: batch, parse and shape errors | 413, 408, 400 with the existing fixed JSON-RPC bodies (unchanged) |
+| 7 | `MCP-Protocol-Version`: one ASCII value, equal to the body `_meta` value; then supported by the route | 400 `-32020`, or 400 `-32022` (item 4) |
+| 8 | `Mcp-Method`: present, one value, equal to the body `method` | 400 `-32020` |
+| 9 | `Mcp-Name` for `tools/call`, `prompts/get` (`params.name`) and `resources/read` (`params.uri`): present, one value, equal to the decoded body value (item 3) | 400 `-32020` |
+| 10 | proxy-side method refusals: `tasks/*`, `subscriptions/listen`; an unparseable tool name | 404 `-32601` (item 7); `-32602` as today |
+| 11 | `would_deny` over the tool name and principal, then the durable start record, then dispatch | start record, then upstream |
+
+Why the header checks come after authentication, `Origin` and admission and before the policy step: the spec says the body is the source of truth and a header that disagrees with it must be refused, and the `would_deny` rule (control-plane.md 6.1a) must see only a tool name the body confirms. Step 7 to 9 refusals never reach the policy step, so a mismatch cannot make a rule match a name the upstream does not execute. Unauthenticated requests get 401 before any of these checks, as the spec's Origin and bearer rules are unchanged. `[inferred: the spec does not order these checks against authentication; the order keeps the existing no-oracle behavior of steps 1 to 3]`
+
+**3. Header checks and the Base64 sentinel.**
+
+- **One value.** A header that appears twice, or whose value is not ASCII, fails its check. The values compared are the trimmed field values. Header names compare case-insensitively and values byte for byte, as the spec requires.
+- **`MCP-Protocol-Version`.** Required on every POST. It must equal `params._meta["io.modelcontextprotocol/protocolVersion"]` exactly. A missing `_meta` key, or a missing header, is a mismatch. After they agree, the version must be one the route serves on the modern path: `2026-07-28`. On a `dual` route a value of `2025-11-25` together with a modern `_meta` agrees but is not served on the modern path, so it gets `-32022`.
+- **`Mcp-Method`.** Required on every request. It must equal the body `method`.
+- **`Mcp-Name`.** Required for `tools/call`, `prompts/get` and `resources/read`; not required and not read for other methods. It must equal `params.name` (`tools/call`, `prompts/get`) or `params.uri` (`resources/read`) after decoding.
+- **Sentinel decoding.** A value that starts with `=?base64?` and ends with `?=` (lowercase, case-sensitive) is Base64 of the UTF-8 name. The proxy decodes the text between the markers with the standard Base64 alphabet and padding `[inferred from the spec's examples]`. Invalid Base64, a decoded value that is not valid UTF-8, or a decoded value longer than the header block limit is a mismatch. A value that is not the sentinel is compared as it is, and must hold only visible ASCII, space and tab (an invalid byte is a mismatch). A plain-ASCII body value that itself looks like the sentinel arrives encoded, so decoding it gives the literal. The spec requires the client to encode such a value; the proxy never decodes twice.
+- **Compared, not kept.** The decoded `Mcp-Name` is compared with the body value and dropped. Names are recorded only through the existing validated tool name of a confirmed `tools/call` (README "Tool identity"); a `resources/read` URI or a `prompts/get` name is never stored. `Mcp-Param-*` headers are not read (control-plane.md 5.3a).
+
+**4. Error bodies.** Every proxy-written body on a modern path has a fixed message, no `data` except the one named below, and echoes nothing from the request except the JSON-RPC `id` when the body parsed and held a valid id (otherwise `"id": null`). Content type `application/json`, `X-Content-Type-Options: nosniff`. The messages are constants:
+
+| Situation (modern path only) | HTTP | `code` | `message` | `data` |
+|---|---|---|---|---|
+| a header is missing, repeated, not ASCII or malformed; a header does not equal its body value; the Base64 sentinel does not decode; the request has no modern marker at all (a legacy `initialize` on a `modern` route) | 400 | `-32020` | `modern` route: `Header mismatch (this endpoint serves MCP protocol version 2026-07-28)`; `dual` route: `Header mismatch (this endpoint serves MCP protocol versions 2026-07-28 and 2025-11-25)` | none |
+| header and `_meta` agree on a value shaped `YYYY-MM-DD` (ten ASCII bytes) that the route does not serve on the modern path | 400 | `-32022` | `Unsupported protocol version` | `{"supported": [...], "requested": "<the value>"}`; `supported` is `["2026-07-28"]` on a `modern` route and `["2026-07-28", "2025-11-25"]` on a `dual` route |
+| `tasks/*`, `subscriptions/listen` (item 7) | 404 | `-32601` | `Method not found` | none |
+
+Where each code is sent and where it is not:
+
+- **`-32020`** is sent for the first row only. The spec's example message names the two values; the proxy never does, because a header value is client input. The `message` names the served versions, which satisfies the spec's advice that a modern-only server name its supported versions in the error it gives an `initialize`.
+- **`-32022`** is sent only after the header passes the `YYYY-MM-DD` shape test and equals `_meta`, so the echoed `requested` value is a short, fixed-shape string and never free client text. The spec's schema requires both `supported` and `requested` `[read 2026-12-08, schema page]`. A value of any other shape is a `-32020`. The proxy sends `-32022` only for its own route's list. When the route serves a version and the upstream refuses it, the upstream's own `-32022` is relayed byte for byte, with its own status, never rewritten.
+- **`-32601` with 404** is sent only for the two proxy-side refusals of item 7. The spec requires a modern server to send 404 with a JSON-RPC body for an unimplemented method, and says a client uses that body to tell a modern server from a legacy HTTP+SSE server `[versioning and Streamable HTTP pages]`. An unknown method the upstream may implement is relayed to the upstream, and the upstream's own `-32601` is relayed untouched.
+- **`-32021`** (`MissingRequiredClientCapability`) is never sent by the proxy. Only the upstream knows which capability a request needs. If the upstream sends it, it is relayed untouched.
+- **Never on a `legacy` route.** A `legacy` route never sends `-32020`, `-32022` or a 404 `-32601`; it keeps the B1 empty 400 for modern markers, the empty 400 of the m5 rule, and `-32601` with HTTP 200 for `tasks/*` and `resources/(un)subscribe` (table above). On a `dual` route the same holds per request: a legacy-shaped request gets only legacy answers, and a modern-shaped request gets only modern answers. The spec's compatibility matrix needs this split: a dual-era client that sees an empty 400 falls back to `initialize`, and one that sees a recognized modern error stays modern.
+- **Audit of these refusals** is `protocol_error`/`not_sent` with no stored reason (owner decision 5; no new reason kind, as Q10 did for the version header), on a start whose `method` and `protocol_version` are both `unknown`, because nothing in the request is confirmed. The same shape is used for the item 7 refusals, where the stored reason is the existing `task_augmentation_unsupported` for `tasks/*` and the existing `modern_request_unsupported` for `subscriptions/listen`. That reuse keeps inside the projection rule that accepts `modern_request_unsupported` only on a `unknown`/`unknown` start (`crates/lodeline-server/src/proxy/projection.rs:209`), so no server change is needed for it. The original method, `_meta` and header values are recorded nowhere.
+
+**5. `server/discover`.** On the modern path it is relayed like any other method: the request needs the item 3 checks (`Mcp-Method: server/discover`, the version header, no `Mcp-Name`), the response is relayed byte for byte, and `ttlMs`, `cacheScope`, `supportedVersions` and `capabilities` are neither read for policy nor changed. A `cacheScope: "public"` result passes untouched; the proxy adds no `Cache-Control` of its own and keeps the upstream's allowlisted `Cache-Control` and `Vary` (control-plane.md 5.3). The audit start has `method` `unknown` (`Method` has no `server/discover` value and this contract adds none), `protocol_version` `2026-07-28`, no tool. Using the discover result for route health is item 9.
+
+**6. A call in flight when the client disconnects (S7).** The spec says closing the response stream is the cancellation signal and the server must treat it as cancellation of that request. For the proxy: when the client drops the response stream of a modern-path call, the proxy stops reading upstream, closes the upstream request instead of returning its connection to the pool `[inferred: the spec says to stop work; closing the upstream stream is how a relay passes the signal on]`, and sends nothing further. It is recorded with the existing outcome of a dropped stream: `unknown` with delivery `sent`, cause client gone, no stored reason (`crates/lodeline-proxy/src/mcp/response.rs:503`, `End::Dropped`). No `cancel_requested` event exists for it (that event belongs to a `notifications/cancelled` the proxy received), and neither `cancel_no_response` nor `cancelled_before_dispatch` is used. A disconnect while the start record is still committing keeps today's behavior (`crates/lodeline-proxy/src/invocation_sink.rs`, test `a_request_dropped_while_its_start_commits_still_gets_cancel_and_completion`). The proxy's own deadlines still end a call as `timeout`, as for a legacy call. A client that re-issues a request after a broken stream sends a new request id, which is a new invocation (the spec removes resume).
+
+**7. `subscriptions/listen` and `tasks/*` (S4).** Both are refused on the modern path before dispatch with the item 4 `404` `-32601` body, upstream untouched, audited as `protocol_error`/`not_sent`, so a console can count them as unsupported. `subscriptions/listen` is refused in the first modern slices (owner decision 6); supporting it is a later decision. Tasks stay unsupported on a modern route (owner decision 7): `tasks/*` is refused as on a legacy route, and a route whose `server/discover` advertises the extension `io.modelcontextprotocol/tasks` is marked unsupported by item 9. A task handle that an upstream returns without being asked (the 2026-07-28 tasks extension allows it) is relayed untouched; how the proxy recognizes the new handle shape is not specified here and is listed as open for the owner.
+
+**8. Multi round-trip requests (S7).** A result with `resultType: "input_required"` is a complete HTTP response to the POST but not the final result of the call. The proxy relays it untouched and records the completion as `unknown` with delivery `sent` and no reason, never `success` (owner decision 7). The client's retry, with `inputResponses` and the same method, is a new POST with a new JSON-RPC id and is its own invocation with its own start and completion; the proxy links the two by nothing, because linking needs a new field that is not approved. `inputRequests`, `requestState` and `inputResponses` carry user-facing prompts and answers, so they are never read for storage, like `arguments`. A result that has no `resultType` is classified as today (the spec says a client treats the absence as `complete`).
+
+**9. Route health on a modern route (S6).** Passive marks from runtime answers (route_health.rs) stay. The active health check that legacy routes do with `initialize` is replaced on a `modern` route by `server/discover`: the answer's `supportedVersions` must include `2026-07-28`, otherwise the route is `unsupported` with the existing reason `upstream_version_unsupported`; an advertised `io.modelcontextprotocol/tasks` extension marks it `unsupported` with `upstream_capability_unsupported`; an unreadable answer within the bound marks it with `upstream_initialize_unreadable`. No new reason is added `[inferred: reuse of the existing route reasons, which the status schema already lists]`. On a `dual` route the legacy `initialize` check stays and the discover check is added. Slices S2 to S5 do not change route health, so a `modern` route is not health-checked until S6.
+
+**10. Vocabulary: events, ledger, registry and the older server (S2, S3).** The new value `2026-07-28` joins the closed `protocol_version` enum of `invocation.started` and the `RegistryProtocolVersion` of registry entries (owner decision, 2026-12-08). The server and the console accept it before any proxy emits it.
+
+- Event schema and DTO: `proxy-event.schema.json` and `ProtocolVersion` (`crates/lodeline-proxy-api/src/event.rs:14`) gain the value in S2; so do `registry-entry.schema.json` and `RegistryProtocolVersion` (`crates/lodeline-proxy-api/src/registry.rs:21`). `UpstreamProtocol` (`crates/lodeline-proxy-api/src/config.rs:127`) gains none. Goldens and `check_schema.py` cases are S2's.
+- Server ingest: the SV-4 check (`crates/lodeline-server/src/proxy/ingest.rs:290`) matches a start's `protocol_version` against the registry entry's, one arm per value; S3 adds the `2026-07-28` arm.
+- Ledger: the `protocol_version` column is plain `TEXT` with no `CHECK` (`crates/lodeline-server/src/proxy/ledger.rs:545`) and the projection copies the start's value (`ledger-and-query.md` L2), so the new value needs no migration and no schema version bump. The inventory scope key contains `protocol_version` (registry.md R4), so a route's tool baseline under `2026-07-28` is a new scope (control-plane.md 6.1b).
+- Console: it types `protocol_version` as a string and prints it (`apps/manager/web/src/api/proxies.ts:179` and `:263`, `InvocationDetailView.tsx:51`, `Inventory.tsx:146`), so the value displays without a console change; a label is S3's option.
+- An `initialize` start must still carry `unknown` (`event.rs:166`); a modern path has none.
+- **What an older server does with a start that carries `2026-07-28`.** The ingest handler parses the batch through the closed enums (`parse_event_batch`, called at `crates/lodeline-server/src/proxy/ingest.rs:217`). An unknown enum value fails the parse, and the server answers 422 `semantic_invalid` with an item for the first event that does not parse (`ingest.rs:224` to `:241`, item index from `first_bad` in `crates/lodeline-proxy-api/src/parse.rs:195`), stores nothing from that batch, and logs `invalid`. The proxy side reads a 422 that names an index as "quarantine exactly those events": the start is quarantined unchanged, an `event_quarantined` gap is queued, and the rest of the batch is resent (`crates/lodeline-proxy/src/ingest_client.rs:20`, `:247`). The same invocation's completion has no `protocol_version`, so an older server accepts it, and the projection shows the invocation as `completion_without_start` with its outcome `null` (ledger-and-query.md L2). So an older server does not break, and it loses the start of every modern call: a visible audit gap, not a silent one. This is why the order of 6.1b puts the server first. An older server also rejects the registry upload of an entry with `protocol_version: 2026-07-28` through the same closed parse (`parse_upload`, `parse.rs`); how the proxy treats that 422 is not checked in this document, and slice S3 tests it.
 
 ### D-05 metadata registry (N9)
 
