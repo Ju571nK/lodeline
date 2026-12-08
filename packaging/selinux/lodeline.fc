@@ -5,6 +5,7 @@
 /usr/bin/lodeline          --      gen_context(system_u:object_r:lodeline_agent_exec_t,s0)
 /usr/bin/lodeline-sender   --      gen_context(system_u:object_r:lodeline_sender_exec_t,s0)
 /usr/bin/lodeline-server   --      gen_context(system_u:object_r:lodeline_server_exec_t,s0)
+/usr/bin/lodeline-proxy    --      gen_context(system_u:object_r:lodeline_proxy_exec_t,s0)
 # lodeline-mcp (local mode) and lodeline-hook are short-lived, user/AI-tool-invoked
 # clients, not daemons. They run in the caller's domain (e.g. unconfined_t),
 # so they keep the generic bin_t label rather than a dedicated lodeline exec type.
@@ -22,3 +23,9 @@
 
 /var/lib/lodeline-server(/.*)?     gen_context(system_u:object_r:lodeline_server_var_lib_t,s0)
 /var/log/lodeline-server(/.*)?     gen_context(system_u:object_r:lodeline_server_var_log_t,s0)
+
+# Proxy: its config file and key directory sit inside /etc/lodeline, so these
+# longer patterns override the generic lodeline_conf_t entry above.
+/etc/lodeline/proxy\.yaml           --      gen_context(system_u:object_r:lodeline_proxy_conf_t,s0)
+/etc/lodeline/proxy(/.*)?                  gen_context(system_u:object_r:lodeline_proxy_conf_t,s0)
+/var/lib/lodeline-proxy(/.*)?              gen_context(system_u:object_r:lodeline_proxy_var_lib_t,s0)
