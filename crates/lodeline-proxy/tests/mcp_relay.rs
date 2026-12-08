@@ -512,6 +512,35 @@ async fn refused_notifications_get_a_null_id_error() {
     assert_eq!(up.count(), 0);
 }
 
+/// Slices S2 and S3 add the value 2026-07-28 and the route field `era` but no
+/// modern path: a route that never set `era` answers every modern marker with
+/// the empty 400 and records the start with method and protocol_version unknown.
+#[tokio::test]
+async fn a_route_without_era_still_answers_a_modern_request_with_the_empty_400() {
+    let up = ok_upstream().await;
+    let rec = Rec::new();
+    let px = start(&up, limits(), Some(rec.clone())).await;
+    let before = up.count();
+    let r = px
+        .post_with(
+            &[("MCP-Protocol-Version", "2026-07-28")],
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#,
+        )
+        .await;
+    assert_eq!(r.status, 400);
+    assert!(r.body().is_empty());
+    assert_eq!(up.count(), before, "nothing reached upstream");
+    let all = rec.all();
+    assert!(
+        all.iter().any(|e| matches!(
+            e,
+            Ev::Obs(Observation::Refused(r)) if r.reason == RefusalKind::ModernRequest
+                && r.method == Method::Unknown
+        )),
+        "{all:?}"
+    );
+}
+
 /// Authentication comes first: an unauthenticated modern request is a plain 401.
 #[tokio::test]
 async fn unauthenticated_modern_request_is_401() {

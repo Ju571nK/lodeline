@@ -705,6 +705,59 @@ async fn private_destination_opt_in_is_stored_served_and_audited() {
 }
 
 #[tokio::test]
+async fn route_era_other_than_legacy_is_refused_until_the_proxy_acts_on_it() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    for era in [
+        serde_json::json!("modern"),
+        serde_json::json!("dual"),
+        serde_json::json!("both"),
+        serde_json::json!(null),
+    ] {
+        let mut body = spec("pxa", "tok-a");
+        body["routes"][0]["era"] = era.clone();
+        let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (422, "semantic_invalid"),
+            "{era}"
+        );
+        assert!(fx.ctx.store.config("pxa").is_none(), "{era}");
+    }
+}
+
+#[tokio::test]
+async fn route_era_legacy_reads_back_without_the_key_and_keeps_the_hash() {
+    let absent = Fx::new().await;
+    let px = proxy(&absent, "pxa").await;
+    let r = put(
+        &absent,
+        "pxa",
+        Some(T_CFG),
+        &put_body(0, &spec("pxa", "tok-a")),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.code());
+    let absent_hash = r.json()["config_hash"].clone();
+    let served = get_cfg(&absent, &px, None).await;
+    assert!(served.json()["routes"][0].get("era").is_none());
+
+    let explicit = Fx::new().await;
+    let px = proxy(&explicit, "pxa").await;
+    let mut body = spec("pxa", "tok-a");
+    body["routes"][0]["era"] = "legacy".into();
+    let r = put(&explicit, "pxa", Some(T_CFG), &put_body(0, &body)).await;
+    assert_eq!(r.status, 200, "{}", r.code());
+    assert_eq!(r.json()["config_hash"], absent_hash);
+    let stored = explicit.ctx.store.config("pxa").unwrap();
+    let stored_doc = serde_json::to_value(stored.config).unwrap();
+    assert!(stored_doc["routes"][0].get("era").is_none());
+    let served = get_cfg(&explicit, &px, None).await;
+    assert_eq!(served.status, 200);
+    assert!(served.json()["routes"][0].get("era").is_none());
+}
+
+#[tokio::test]
 async fn private_destination_opt_in_preserves_special_address_refusals() {
     let fx = Fx::new().await;
     proxy(&fx, "pxa").await;

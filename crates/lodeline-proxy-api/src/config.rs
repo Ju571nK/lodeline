@@ -129,6 +129,16 @@ pub enum UpstreamProtocol {
     V2025_11_25,
 }
 
+/// Route era (control-plane 6.1b). Only `legacy` is accepted until a later release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Era {
+    #[default]
+    Legacy,
+    Modern,
+    Dual,
+}
+
 /// Declared kind of a principal. `human` is not representable (README N3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1585,5 +1595,72 @@ mod tests {
             let e = parse_config_put(&put(spec_with_policy(policy))).unwrap_err();
             assert!(!format!("{e:?}{e}").contains("CANARY"));
         }
+    }
+
+    const GOLDEN_FULL_HASH: &str =
+        "048994889e8d443294a9e3a96eca0c71b72cff8f24692af35c87cbfe3fb7d7fa";
+
+    #[test]
+    fn era_legacy_is_never_serialized_and_keeps_the_hash() {
+        let mut explicit = full();
+        explicit["routes"][0]["era"] = json!("legacy");
+        let cfg = parse_config(&bytes(&explicit)).unwrap();
+        assert_eq!(cfg, parse_config(&bytes(&full())).unwrap());
+        assert_eq!(serde_json::to_value(&cfg).unwrap(), full());
+        assert!(serde_json::to_value(&cfg).unwrap()["routes"][0]
+            .get("era")
+            .is_none());
+        assert_eq!(cfg.config_hash().as_str(), GOLDEN_FULL_HASH);
+        assert_eq!(
+            parse_config(&bytes(&full()))
+                .unwrap()
+                .config_hash()
+                .as_str(),
+            GOLDEN_FULL_HASH
+        );
+
+        let mut explicit = spec();
+        explicit["routes"][0]["era"] = json!("legacy");
+        let put_cfg = parse_config_put(&put(explicit)).unwrap();
+        assert_eq!(put_cfg, parse_config_put(&put(spec())).unwrap());
+        assert!(serde_json::to_value(&put_cfg.config).unwrap()["routes"][0]
+            .get("era")
+            .is_none());
+    }
+
+    #[test]
+    fn era_other_than_legacy_is_an_invalid_config_until_the_proxy_acts_on_it() {
+        for era in ["modern", "dual"] {
+            let mut sp = spec();
+            sp["routes"][0]["era"] = json!(era);
+            rejects(sp);
+            let mut f = full();
+            f["routes"][0]["era"] = json!(era);
+            assert!(parse_config(&bytes(&f)).is_err(), "{era}");
+        }
+    }
+
+    #[test]
+    fn era_is_a_closed_enum() {
+        for bad in [
+            json!("Legacy"),
+            json!("MODERN"),
+            json!("both"),
+            json!(""),
+            json!(null),
+            json!(1),
+        ] {
+            let mut sp = spec();
+            sp["routes"][0]["era"] = bad.clone();
+            rejects(sp);
+            let mut f = full();
+            f["routes"][0]["era"] = bad.clone();
+            assert!(parse_config(&bytes(&f)).is_err(), "{bad}");
+        }
+        for text in ["\"legacy\"", "\"modern\"", "\"dual\""] {
+            let era: Era = serde_json::from_str(text).unwrap();
+            assert_eq!(serde_json::to_string(&era).unwrap(), text);
+        }
+        assert!(serde_json::from_str::<Era>("\"2026-07-28\"").is_err());
     }
 }
