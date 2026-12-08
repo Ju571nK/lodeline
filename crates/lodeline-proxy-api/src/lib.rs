@@ -74,8 +74,8 @@ pub mod verifier;
 
 pub use canonical::{canonical_event_bytes, canonical_json, compare_for_dedup, DedupComparison};
 pub use config::{
-    credential_scope_id_for, ConfigPrincipal, ConfigRoute, ConfigSpec, ConfigVerifier, ProxyConfig,
-    PutConfigRequest, RouteSpec,
+    credential_scope_id_for, ConfigPrincipal, ConfigRoute, ConfigSpec, ConfigVerifier, Era,
+    ProxyConfig, PutConfigRequest, RouteSpec,
 };
 pub use error::{ApiError, ErrorBody, ErrorCode, ErrorItem, UnknownCode, ValidationError};
 pub use event::{

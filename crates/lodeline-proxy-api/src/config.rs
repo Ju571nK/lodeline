@@ -27,6 +27,10 @@
 //! A route omits `policy` (would-deny rules, [`crate::policy`]) when it has none.
 //! Routes omit `allow_private_destination` when false. Upgrade proxies before
 //! setting it true so they can parse the field.
+//! Routes omit `era` when it is `legacy`. Until a later release acts on it, the
+//! only accepted value is `legacy`: `modern` and `dual` are valid enum values
+//! that make the whole document invalid, so the server refuses the PUT and a
+//! proxy keeps its previous config. Upgrade the server first.
 //!
 //! # `config_hash`
 //!
@@ -129,7 +133,10 @@ pub enum UpstreamProtocol {
     V2025_11_25,
 }
 
-/// Route era (control-plane 6.1b). Only `legacy` is accepted until a later release.
+/// Route era (control-plane 6.1b). `legacy` is the default and is never
+/// serialized. Until a later release makes the proxy act on `modern` and
+/// `dual`, a route that names either is an invalid config (see
+/// [`validate_route_fields`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Era {
@@ -137,6 +144,12 @@ pub enum Era {
     Legacy,
     Modern,
     Dual,
+}
+
+impl Era {
+    fn is_legacy(&self) -> bool {
+        *self == Era::Legacy
+    }
 }
 
 /// Declared kind of a principal. `human` is not representable (README N3).
@@ -290,6 +303,10 @@ wire_struct! {
         /// Defaults to false. Cloud metadata and `fd00::/8` stay refused.
         #[serde(default, skip_serializing_if = "is_false")]
         pub allow_private_destination: bool,
+        /// Which MCP era the route serves. Omitted means `legacy`, and `legacy`
+        /// is never serialized, so existing documents and hashes do not change.
+        #[serde(default, skip_serializing_if = "Era::is_legacy")]
+        pub era: Era,
         /// Name resolved on the proxy host (control-plane §5.5). Never a secret.
         pub credential_ref: Id,
         #[serde(default, deserialize_with = "crate::helpers::present", skip_serializing_if = "Option::is_none")]
@@ -309,6 +326,8 @@ wire_struct! {
         pub upstream_protocol: UpstreamProtocol,
         #[serde(default, skip_serializing_if = "is_false")]
         pub allow_private_destination: bool,
+        #[serde(default, skip_serializing_if = "Era::is_legacy")]
+        pub era: Era,
         pub credential_ref: Id,
         /// Server-assigned ([`credential_scope_id_for`]); opaque to everyone else.
         pub credential_scope_id: Id,
@@ -323,11 +342,19 @@ wire_struct! {
 fn validate_route_fields(
     upstream_url: &str,
     allow_private_destination: bool,
+    era: Era,
     limits: Option<&ConfigLimits>,
     policy: Option<&RoutePolicy>,
 ) -> Result<(), ValidationError> {
     parse_upstream_url_with_policy(upstream_url, allow_private_destination)
         .map_err(ValidationError::new)?;
+    // The server refuses the PUT and the proxy refuses the fetched document
+    // through this one check, so no stored config can name an era today's
+    // proxies would not apply. The slice that serves `modern` and `dual`
+    // deletes it.
+    if !era.is_legacy() {
+        return Err(ValidationError::new("route era must be legacy"));
+    }
     if let Some(l) = limits {
         l.validate()?;
     }
@@ -342,6 +369,7 @@ impl Validate for RouteSpec {
         validate_route_fields(
             &self.upstream_url,
             self.allow_private_destination,
+            self.era,
             self.limits.as_ref(),
             self.policy.as_ref(),
         )
@@ -353,6 +381,7 @@ impl Validate for ConfigRoute {
         validate_route_fields(
             &self.upstream_url,
             self.allow_private_destination,
+            self.era,
             self.limits.as_ref(),
             self.policy.as_ref(),
         )
@@ -512,6 +541,7 @@ impl ConfigSpec {
                     upstream_url: r.upstream_url.clone(),
                     upstream_protocol: r.upstream_protocol,
                     allow_private_destination: r.allow_private_destination,
+                    era: r.era,
                     credential_ref: r.credential_ref.clone(),
                     limits: r.limits.clone(),
                     policy: r.policy.clone(),

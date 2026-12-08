@@ -953,7 +953,7 @@ async fn sv4_accepts_2026_07_28_only_against_an_entry_of_the_same_version() {
     assert!(env.stored("pxa", 1));
     let stored = fx.ctx.ledger.stored_event("pxa", &uid(1)).unwrap().unwrap();
     assert!(
-        format!("{stored:?}").contains("2026-07-28"),
+        String::from_utf8_lossy(&stored.canonical).contains("\"protocol_version\":\"2026-07-28\""),
         "the stored start keeps the value"
     );
 
