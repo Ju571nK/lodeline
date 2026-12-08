@@ -102,6 +102,7 @@
               "protocol_version": {
                 "enum": [
                   "2025-11-25",
+                  "2026-07-28",
                   "unknown"
                 ],
                 "description": "Closed audit vocabulary; never a pattern or free string. Use unknown unless validated negotiated context maps to a listed revision; initialize starts are always unknown. Never copy headers or rejected proposals."

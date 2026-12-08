@@ -1066,6 +1066,35 @@ mod tests {
         );
     }
 
+    /// Until a later release acts on `era`, a route that asks for anything but
+    /// `legacy` is an invalid config: it is refused whole and the last good table
+    /// stays, so a route can never look modern while it still answers B1.
+    #[test]
+    fn a_route_era_other_than_legacy_is_refused_and_keeps_the_previous_table() {
+        let f = fx();
+        let table = TableHandle::new();
+        let mut s = sync(&f, &table);
+        s.on_fetch(Instant::now(), body(&std_cfg(1)));
+        for era in ["modern", "dual", "both"] {
+            let mut c = std_cfg(2);
+            c["routes"][0]["era"] = json!(era);
+            assert_eq!(
+                s.on_fetch(Instant::now(), body(&c)),
+                SyncOutcome::Kept(LastUpdateError::ValidationFailed),
+                "{era}"
+            );
+            assert!(authenticates(&table, "tok-1"), "{era}");
+            assert_eq!(s.applied_revision(), Some(1), "{era}");
+            assert_eq!(s.status().config_state, ConfigState::Valid);
+        }
+        let mut legacy = std_cfg(2);
+        legacy["routes"][0]["era"] = json!("legacy");
+        assert_eq!(
+            s.on_fetch(Instant::now(), body(&legacy)),
+            SyncOutcome::Applied { revision: 2 }
+        );
+    }
+
     /// A failed fetch/parse/build keeps the last good table until its deadline and
     /// never extends it; after the deadline the table is gone (fail closed).
     #[test]

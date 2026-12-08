@@ -21,6 +21,8 @@ pub enum Canon {
 pub enum RegistryProtocolVersion {
     #[serde(rename = "2025-11-25")]
     V2025_11_25,
+    #[serde(rename = "2026-07-28")]
+    V2026_07_28,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

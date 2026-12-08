@@ -52,7 +52,8 @@
     },
     "protocol_version": {
       "enum": [
-        "2025-11-25"
+        "2025-11-25",
+        "2026-07-28"
       ],
       "description": "Closed scope-key value. Adding a revision is a contract update with its own review (decisions.md M2)."
     },

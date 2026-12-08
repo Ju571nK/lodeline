@@ -248,6 +248,8 @@ for source in (example, unavailable_start, malformed):
     for field in ("method", "protocol_version"):
         for value in ("canary-secret", "", None, {"secret": "canary"}, "2026-07-28",
                       "2025-06-18", "tasks/get"):
+            if field == "protocol_version" and value == "2026-07-28":
+                continue  # a valid protocol_version since slice S2; still never a method
             reject(f"{status} unsafe {field}: {value!r}", source, ("payload", field), value)
     reject(f"{status} raw tool-name path", source, ("payload", "tool_name"), "canary-secret")
 
@@ -306,7 +308,9 @@ b1_done["payload"].update(outcome="protocol_error", delivery_state="not_sent",
                           reason="modern_request_unsupported")
 positive.append(("B1 intercepted modern request completion", b1_done))
 reject("B1 raw modern method", b1_start, ("payload", "method"), "server/discover")
-reject("B1 raw modern version", b1_start, ("payload", "protocol_version"), "2026-07-28")
+accept("S2 modern version on a start", example, ("payload", "protocol_version"), "2026-07-28")
+reject("S2 near-miss version", example, ("payload", "protocol_version"), "2026-07-27")
+reject("S2 version with a trailing space", example, ("payload", "protocol_version"), "2026-07-28 ")
 reject("B1 reason as sent", b1_done, ("payload", "delivery_state"), "sent")
 reject("B1 raw protocolVersion _meta", b1_start, ("payload", "_meta"),
        {"io.modelcontextprotocol/protocolVersion": "2026-07-28"})
@@ -750,6 +754,7 @@ REF = {k: e["metadata_ref"] for k, e in
 # --- registry entry (root), view, upload request/response -------------------------
 w_pos.append(("entry", reg_root, ent_a))
 w_pos.append(("second entry", reg_root, ent_b))
+w_pos.append(("entry protocol 2026-07-28", reg_root, w_mut(ent_a, ("protocol_version",), "2026-07-28")))
 w_pos.append(("upload request", reg_upload, {"schema_version": 1, "proxy_id": "proxy-demo",
                                              "entries": [ent_a, ent_b]}))
 w_pos.append(("upload response", reg_response, {"registered_metadata_refs": [REF["a"]],
@@ -779,6 +784,7 @@ for label, path, value in [
     ("observation_source daemon cache", ("observation_source",), "daemon_cache"),
     ("canon v2 until contract update", ("canon",), "sigil-tooldef-fp-v2"),
     ("protocol 2025-06-18", ("protocol_version",), "2025-06-18"),
+    ("protocol 2026-07-27", ("protocol_version",), "2026-07-27"),
     ("protocol unknown", ("protocol_version",), "unknown"),
     ("empty definition", ("definition",), {}),
     ("definition string", ("definition",), "canary-secret"),

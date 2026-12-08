@@ -929,6 +929,61 @@ async fn sv4_reference_scope_is_checked() {
     assert_eq!(r.status, 200);
 }
 
+/// SV-4 has one arm per value: a start that says 2026-07-28 must name an entry
+/// registered under 2026-07-28, and the stored event keeps the value.
+#[tokio::test]
+async fn sv4_accepts_2026_07_28_only_against_an_entry_of_the_same_version() {
+    let env = Env::new().await;
+    let (fx, a) = (&env.fx, &env.a);
+    let scope = env.scope("pxa");
+    let mut modern_entry = entry_json("pxa", &mref(10), &scope, 'a');
+    modern_entry["protocol_version"] = "2026-07-28".into();
+    let r = upload(fx, a, &upload_body("pxa", &[modern_entry])).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    env.register(a, &mref(11)).await;
+
+    // same value on both sides
+    let r = events(
+        fx,
+        a,
+        &batch(&[started("pxa", 1, 1, Some(&mref(10)), "up1", "2026-07-28")]),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert!(env.stored("pxa", 1));
+    let stored = fx.ctx.ledger.stored_event("pxa", &uid(1)).unwrap().unwrap();
+    assert!(
+        String::from_utf8_lossy(&stored.canonical).contains("\"protocol_version\":\"2026-07-28\""),
+        "the stored start keeps the value"
+    );
+
+    // mismatches in both directions are the permanent 422 of SV-4
+    for (n, entry_ref, proto) in [(2, mref(10), "2025-11-25"), (3, mref(11), "2026-07-28")] {
+        let r = events(
+            fx,
+            a,
+            &batch(&[started("pxa", n, n, Some(&entry_ref), "up1", proto)]),
+        )
+        .await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (422, "semantic_invalid"),
+            "{proto} against {entry_ref}"
+        );
+        assert_eq!(items(&r)[0]["index"], 0);
+        assert!(!env.stored("pxa", n));
+    }
+
+    // unknown still matches any entry
+    let r = events(
+        fx,
+        a,
+        &batch(&[started("pxa", 4, 4, Some(&mref(10)), "up1", "unknown")]),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+}
+
 #[tokio::test]
 async fn metadata_upload_rules() {
     let env = Env::new().await;

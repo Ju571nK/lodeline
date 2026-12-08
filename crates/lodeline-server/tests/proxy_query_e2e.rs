@@ -922,6 +922,88 @@ async fn invocation_dto_shape() {
     );
 }
 
+/// The value 2026-07-28 is stored as text, copied by the projection and read
+/// back by the detail and list routes with no ledger schema change (L2).
+#[tokio::test]
+async fn protocol_version_2026_07_28_is_stored_projected_and_read_back() {
+    let fx = Fx::new(false, 0).await;
+    let version_before: i64 = rusqlite::Connection::open(&fx.ledger_path)
+        .unwrap()
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    let modern = envelope(
+        "px-a",
+        40,
+        400,
+        "invocation.started",
+        json!({
+            "invocation_id": uuid(900),
+            "upstream_id": "up1",
+            "route_revision": 1,
+            "protocol_version": "2026-07-28",
+            "method": "tools/call",
+            "tool": ident(1),
+            "actor": {
+                "actor_id": "actor-1",
+                "actor_kind": "non_human",
+                "authentication_method": "bearer",
+                "evidence_source": "proxy_credential_mapping"
+            }
+        }),
+    );
+    fx.ctx
+        .ledger
+        .insert_batch(
+            "px-a",
+            &[modern, done("px-a", 41, 401, 900, "success", "sent")],
+            T0 + 9000,
+        )
+        .unwrap();
+
+    let j = fx
+        .get(&format!("/v1/proxy-invocations/{}", uuid(900)))
+        .await
+        .json();
+    assert_eq!(j["lifecycle"], "completed");
+    assert_eq!(j["protocol_version"], "2026-07-28");
+    let legacy = fx
+        .get(&format!("/v1/proxy-invocations/{}", uuid(1)))
+        .await
+        .json();
+    assert_eq!(legacy["protocol_version"], "2025-11-25");
+
+    let list = fx
+        .get("/v1/proxy-invocations?proxy_id=px-a&limit=500")
+        .await;
+    assert_eq!(list.status, 200);
+    let row = list.json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["invocation_id"] == uuid(900))
+        .cloned()
+        .expect("the modern invocation is listed");
+    assert_eq!(row["protocol_version"], "2026-07-28");
+
+    let c = rusqlite::Connection::open(&fx.ledger_path).unwrap();
+    let stored: String = c
+        .query_row(
+            "SELECT protocol_version FROM projections WHERE invocation_id = ?1",
+            [uuid(900)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, "2026-07-28");
+    let version_after: i64 = c
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version_after, version_before);
+    assert_eq!(
+        version_after,
+        lodeline_server::proxy::ledger::SCHEMA_VERSION
+    );
+}
+
 #[tokio::test]
 async fn invocation_detail_caps_events_at_32() {
     let fx = Fx::new(false, 0).await;

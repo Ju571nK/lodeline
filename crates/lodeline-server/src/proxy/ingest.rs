@@ -295,6 +295,12 @@ pub fn handle(ctx: &ProxyContext, peer_id: &str, body: &[u8]) -> Response {
                                         &RegistryProtocolVersion::V2025_11_25,
                                     )
                             }
+                            ProtocolVersion::V2026_07_28 => {
+                                info.protocol_version
+                                    == super::metadata::enum_text(
+                                        &RegistryProtocolVersion::V2026_07_28,
+                                    )
+                            }
                         };
                         if info.upstream_id != start.upstream_id.as_str()
                             || !protocol_ok

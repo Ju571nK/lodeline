@@ -628,6 +628,10 @@ fn rejects_unsafe_audit_vocabulary() {
             json!("2025-06-18"),
             json!("tasks/get"),
         ] {
+            // 2026-07-28 is a valid protocol_version since slice S2; a method it never was.
+            if field == "protocol_version" && value == json!("2026-07-28") {
+                continue;
+            }
             cases.push((
                 format!("{field} {value}"),
                 set(ex.clone(), &["payload", field], value),
@@ -1327,6 +1331,67 @@ fn registry_entry_view_and_upload_round_trip() {
 }
 
 #[test]
+fn protocol_version_2026_07_28_is_a_started_value_on_every_non_initialize_method() {
+    let ex = example();
+    for method in ["tools/call", "tools/list", "ping", "unknown"] {
+        let mut v = set(
+            ex.clone(),
+            &["payload", "protocol_version"],
+            json!("2026-07-28"),
+        );
+        v = set(v, &["payload", "method"], json!(method));
+        if method != "tools/call" {
+            v = del(v, &["payload", "tool"]);
+        }
+        let event = accepted(&v);
+        assert_eq!(serde_json::to_value(&event).unwrap(), v, "{method}");
+    }
+    let init = set(
+        set(
+            del(ex.clone(), &["payload", "tool"]),
+            &["payload", "method"],
+            json!("initialize"),
+        ),
+        &["payload", "protocol_version"],
+        json!("2026-07-28"),
+    );
+    rejected("initialize start with 2026-07-28", &init);
+    for near in [
+        "2026-07-27",
+        "2026-07-28 ",
+        "2026-7-28",
+        "2026-07-28T00:00:00Z",
+    ] {
+        rejected(
+            near,
+            &set(ex.clone(), &["payload", "protocol_version"], json!(near)),
+        );
+    }
+}
+
+#[test]
+fn registry_protocol_version_2026_07_28_round_trips_in_entry_view_and_upload() {
+    let e = set(entry(), &["protocol_version"], json!("2026-07-28"));
+    let parsed: RegistryEntry = serde_json::from_value(e.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), e);
+    let view = json!({
+        "proxy_id": "proxy-demo", "metadata_ref": metadata_ref(), "upstream_id": "fixture",
+        "credential_scope_id": "scope-1", "protocol_version": "2026-07-28",
+        "observation_source": "proxy_live", "canon": "sigil-tooldef-fp-v1",
+        "key_id": "kid-3c8e1f0a9b7d42e6a1c5f804", "first_observed_at": ts(),
+        "last_observed_at": ts(), "registered_at": ts(), "content_state": "present"
+    });
+    let v: EntryView = serde_json::from_value(view.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&v).unwrap(), view);
+    let up = json!({"schema_version": 1, "proxy_id": "proxy-demo", "entries": [e]});
+    let parsed = parse_upload(up.to_string().as_bytes()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), up);
+    let other: RegistryEntry = serde_json::from_value(entry()).unwrap();
+    let modern: RegistryEntry = serde_json::from_value(e).unwrap();
+    assert!(!other.immutable_eq(&modern));
+}
+
+#[test]
 fn registry_equality_ignores_volatile_fields() {
     let a: RegistryEntry = serde_json::from_value(entry()).unwrap();
     let b: RegistryEntry = serde_json::from_value(set(
@@ -1371,7 +1436,7 @@ fn registry_rejected_cases() {
     );
     bad(
         "protocol version other",
-        set(entry(), &["protocol_version"], json!("2026-07-28")),
+        set(entry(), &["protocol_version"], json!("2026-07-27")),
     );
     bad(
         "canon other",

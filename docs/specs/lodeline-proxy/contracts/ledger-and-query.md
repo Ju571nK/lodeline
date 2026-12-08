@@ -211,9 +211,9 @@ re-projection would also give `null`. A projection rebuild, such as the one that
 version 1 file is upgraded, fills both columns from the stored start. A server older than
 schema 4 refuses to open a schema 4 file. No other column changes.
 
-### `protocol_version` values (planned: MCP 2026-07-28, slices S2 and S3)
+### `protocol_version` values (MCP 2026-07-28, slices S2 and S3, implemented)
 
-Decided 2026-12-08 (decisions.md "MCP 2026-07-28 소유자 결정 (2026-12-08)"). The projection copies `protocol_version` from the start as text (`null` until a start arrives). The column has no `CHECK` (`crates/lodeline-server/src/proxy/ledger.rs:545`), so the new value `2026-07-28` needs no ledger migration and no schema version bump; the closed set is enforced by the ingest parse. The values become `2025-11-25`, `2026-07-28` and `unknown`. SV-4 below compares a start's value with the registry entry's value one revision at a time (`ingest.rs:290`), so slice S3 adds the `2026-07-28` arm with the server change that accepts the event enum value. A proxy-refused start on a modern path is `unknown`/`unknown` (README "Modern-era routes (N4b)") and so stays inside the integrity rule for `modern_request_unsupported`. A server that predates the value answers 422 `semantic_invalid` for the start (README N4b item 10), so the invocation projects as `completion_without_start` there.
+Decided 2026-12-08 (decisions.md "MCP 2026-07-28 소유자 결정 (2026-12-08)"). The projection copies `protocol_version` from the start as text (`null` until a start arrives). The column has no `CHECK` (`crates/lodeline-server/src/proxy/ledger.rs:545`), so the new value `2026-07-28` needs no ledger migration and no schema version bump; the closed set is enforced by the ingest parse. The values become `2025-11-25`, `2026-07-28` and `unknown`. SV-4 below compares a start's value with the registry entry's value one revision at a time (`ingest.rs:290`), so slice S3 added the `2026-07-28` arm with the server change that accepts the event enum value. A proxy-refused start on a modern path is `unknown`/`unknown` (README "Modern-era routes (N4b)") and so stays inside the integrity rule for `modern_request_unsupported`. A server that predates the value answers 422 `semantic_invalid` for the start (README N4b item 10), so the invocation projects as `completion_without_start` there.
 
 
 ### Rules
