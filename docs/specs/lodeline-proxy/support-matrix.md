@@ -30,9 +30,9 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 | initialize 이후 `MCP-Protocol-Version` 누락 | 400 거절(의도적 엄격성). rmcp 0.16 client는 P1 미지원. HTTP 400과 빈 body, upstream 호출 0회, 감사는 `protocol_error`/`not_sent`이며 저장되는 reason은 없다(새 reason kind 없음) | decided | m5. Claude·codex는 이후 모든 요청에 헤더 전송(measured). 2026-11-28 소유자 결정 Q10으로 확정된 계약이다. 시험은 위 (b) 행과 같다 |
 | upstream initialize 응답 revision이 허용 목록 밖 | route unsupported 표시. 런타임이면 downstream에 전달하지 않고 upstream session DELETE, initialize id에 고정 `-32603` (contracts/README.md "P1 method 범위와 route 거절 응답"에 반영, decisions.md "런타임 route 거절 응답") | decided | M2, "런타임 route 거절 응답" |
 
-## 1a. MCP 2026-07-28 계획 행 (2026-12-08, 구현 없음)
+## 1a. MCP 2026-07-28 계획 행 (2026-12-08, 구현은 event·registry 값 행만)
 
-이 절의 모든 행은 **planned**이며 라벨은 `decided`다. 소유자가 2026-12-08에 정했고([decisions.md](decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"), 구현·시험·client 측정은 아직 없다. `measured`로 올릴 수 있는 것은 실제 client와 proxy로 확인한 뒤(슬라이스 S8)뿐이다. 명세 문구는 2026-12-08에 읽은 2026-07-28 changelog, Streamable HTTP, versioning, cancellation, schema 쪽이 근거이며 `documented`다. 위 1절의 행은 바뀌지 않는다: 아무 route도 `era`를 정하지 않으면 지금과 같다. 계약은 [contracts/README.md](contracts/README.md) "Modern-era routes (N4b)", [contracts/control-plane.md](contracts/control-plane.md) 5.3a·6.1b다.
+이 절의 행은 **planned**이며 라벨은 `decided`다(event·registry 값 행만 슬라이스 S2·S3에서 구현되어 서버 시험이 있다). 소유자가 2026-12-08에 정했고([decisions.md](decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"), 나머지 행의 구현·시험·client 측정은 아직 없다. `measured`로 올릴 수 있는 것은 실제 client와 proxy로 확인한 뒤(슬라이스 S8)뿐이다. 명세 문구는 2026-12-08에 읽은 2026-07-28 changelog, Streamable HTTP, versioning, cancellation, schema 쪽이 근거이며 `documented`다. 위 1절의 행은 바뀌지 않는다: 아무 route도 `era`를 정하지 않으면 지금과 같다. 계약은 [contracts/README.md](contracts/README.md) "Modern-era routes (N4b)", [contracts/control-plane.md](contracts/control-plane.md) 5.3a·6.1b다.
 
 | 항목 | 계획된 처리 | 라벨 | 근거 / 비고 |
 |---|---|---|---|
