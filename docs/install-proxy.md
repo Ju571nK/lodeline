@@ -586,8 +586,11 @@ status file is readable (exit code 1).
 
 The unit runs as `lodeline-proxy`, keeps its state in `/var/lib/lodeline-proxy`
 (mode 0700) and waits for `time-sync.target`. It exits with status 2 on an invalid
-config and does not restart on it. The SELinux domain for the proxy does not exist
-yet, so on Rocky 9 the service runs unconfined. See
+config and does not restart on it. On Rocky 9 with the `lodeline` SELinux
+module loaded (`packaging/selinux/README.md`), the service runs as `lodeline_proxy_t`;
+the package never loads the module, so without it the service runs unconfined. The
+domain passed one Enforcing run with no AVC records on Rocky Linux 9.9 x86_64
+(selinux-policy 38.1.86-1.el9, 2026-12-08). See
 [packaging/README.md](../packaging/README.md) for the clock wait on reboot.
 
 A test of the data plane, without a vendor client. The header comes from a file, so

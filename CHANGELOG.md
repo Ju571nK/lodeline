@@ -7,6 +7,14 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+### Added
+
+- SELinux domain `lodeline_proxy_t` for `lodeline-proxy` in the `lodeline` module (`packaging/selinux`), checked in one Enforcing run on Rocky Linux 9.9 x86_64 with no AVC records. The module is built and loaded by hand or by the agent, sender and server packages, never by the proxy package. If you already load the module, a rebuilt module moves the proxy from `unconfined_service_t` into the new domain once its files are relabeled: run `restorecon -Rv /usr/bin/lodeline-proxy /var/lib/lodeline-proxy /etc/lodeline`, then restart the service. A host without the module keeps running the proxy unconfined. (#859)
+
+### Fixed
+
+- The SELinux module gives `lodeline_server_t` the `map` permission on its state files. A server with a `proxy:` section opens `proxy-ledger.sqlite` in WAL mode, which maps its shared-memory file, and under the shipped module on Rocky or RHEL 9 Enforcing that start failed with a disk I/O error and an AVC denial. A server without a `proxy:` section is not affected by this denial. (#859)
+
 ## [0.25.0] - 2026-12-07
 
 **Upgrade.** Scores do not change for the same files: no scoring rule or parser rule changed since 0.24.4. Upgrade the server first, then every proxy, then add rules. A 0.25.0 proxy puts `capabilities` in its status report, and a 0.24.x server refuses the whole report with 422 `semantic_invalid`: the proxy logs the outcome `unattributed_422`, keeps its gaps and retries with a backoff, the server stores no status for that proxy, and the proxy keeps forwarding on its config (#856). The server now refuses a config PUT that has policy rules with 409 `invalid_state` until that proxy's latest applied status lists `policy_v1`, and a config without rules is not refused (#856). If you already run rules on 0.24.x proxies, your next PUT that carries rules is refused after the server upgrade until each proxy is upgraded and has sent a status report (#856). To roll the server back to 0.24.4 after proxies reported capabilities, the state file still loads, because the list is kept on the proxy entry and not in the stored status, and after you upgrade again the list is empty until the proxy's next applied report (#856). The management audit now names a refused request to clear a client origin `proxy.client_origin_clear`, and a registration with an origin also writes `proxy.client_origin_set`; the record shape is unchanged, so an audit chain from 0.24.4 still verifies (#855). The agent, the events, the ledger and the fleet API are unchanged since 0.24.4 (#855, #856).

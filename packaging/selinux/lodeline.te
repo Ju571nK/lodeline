@@ -1,8 +1,10 @@
-policy_module(lodeline, 0.1.1)
+policy_module(lodeline, 0.2.0)
 
-## Lodeline SELinux policy (#69). Confines the three de-rooted lodeline daemons (#10)
+## Lodeline SELinux policy (#69). Confines the four de-rooted lodeline daemons (#10)
 ## into dedicated domains instead of unconfined_service_t. Authored from the
 ## observed access on Rocky/RHEL 9 (audit2allow), tightened to interfaces.
+## The proxy rules (lodeline_proxy_t) passed an Enforcing run on Rocky Linux 9.9
+## x86_64 on 2026-12-08: see packaging/selinux/README.md.
 
 require {
     type cgroup_t;
@@ -29,6 +31,11 @@ type lodeline_server_exec_t;
 init_daemon_domain(lodeline_server_t, lodeline_server_exec_t)
 init_nnp_daemon_domain(lodeline_server_t)
 
+type lodeline_proxy_t;
+type lodeline_proxy_exec_t;
+init_daemon_domain(lodeline_proxy_t, lodeline_proxy_exec_t)
+init_nnp_daemon_domain(lodeline_proxy_t)
+
 ########################################
 # File / dir / socket / port types.
 ########################################
@@ -52,6 +59,14 @@ files_type(lodeline_server_var_lib_t)
 
 type lodeline_server_var_log_t;
 logging_log_file(lodeline_server_var_log_t)
+
+# The proxy gets its own config type so it reads only /etc/lodeline/proxy.yaml and
+# /etc/lodeline/proxy/, never the server's or sender's files under /etc/lodeline.
+type lodeline_proxy_conf_t;
+files_config_file(lodeline_proxy_conf_t)
+
+type lodeline_proxy_var_lib_t;
+files_type(lodeline_proxy_var_lib_t)
 
 ########################################
 # Common to all three daemons.
@@ -158,6 +173,9 @@ manage_files_pattern(lodeline_server_t, lodeline_server_var_lib_t, lodeline_serv
 manage_dirs_pattern(lodeline_server_t, lodeline_server_var_log_t, lodeline_server_var_log_t)
 manage_files_pattern(lodeline_server_t, lodeline_server_var_log_t, lodeline_server_var_log_t)
 
+# The proxy ledger (proxy-ledger.sqlite) runs in WAL mode; its -shm file is mapped.
+allow lodeline_server_t lodeline_server_var_lib_t:file map;
+
 # Listen + accept on the lodeline port.
 allow lodeline_server_t self:tcp_socket { create bind listen accept getattr getopt setopt shutdown read write };
 corenet_tcp_bind_generic_node(lodeline_server_t)
@@ -169,3 +187,50 @@ auth_use_nsswitch(lodeline_server_t)
 
 # Enrollment signs host certificates by running openssl (enroll/sign.rs).
 corecmd_exec_bin(lodeline_server_t)
+
+########################################
+# Proxy (written from the code, then verified on a host). It reads its config
+# and key material, keeps one state directory (lock, JSON markers, SQLite WAL
+# databases), listens on one TCP port, and connects out over TLS to the control
+# plane and to the upstreams a route names. It starts no process, writes no log
+# file (stderr goes to the journal) and owns no socket file.
+########################################
+# systemd places the service in a cgroup. The runtime sizes its worker pool from
+# the cgroup cpu limit, which opens a file there.
+allow lodeline_proxy_t cgroup_t:dir search;
+allow lodeline_proxy_t cgroup_t:file { getattr open read };
+
+# Config: the directory /etc/lodeline (lodeline_conf_t) is only traversed; the
+# files it reads are labeled lodeline_proxy_conf_t (proxy.yaml, certificates,
+# keys, upstream secrets under /etc/lodeline/proxy/). A secret_file outside
+# those paths keeps another label and is denied until it is moved or relabeled.
+allow lodeline_proxy_t lodeline_conf_t:dir search;
+read_files_pattern(lodeline_proxy_t, lodeline_proxy_conf_t, lodeline_proxy_conf_t)
+list_dirs_pattern(lodeline_proxy_t, lodeline_proxy_conf_t, lodeline_proxy_conf_t)
+
+# State directory: flock on `lock`, tmp + fsync + rename for the JSON markers,
+# spool.db and registry.db in WAL mode (the -wal and -shm files, mapped).
+manage_dirs_pattern(lodeline_proxy_t, lodeline_proxy_var_lib_t, lodeline_proxy_var_lib_t)
+manage_files_pattern(lodeline_proxy_t, lodeline_proxy_var_lib_t, lodeline_proxy_var_lib_t)
+allow lodeline_proxy_t lodeline_proxy_var_lib_t:file map;
+
+# Boot clock: CLOCK_BOOTTIME needs no rule; boot_id is read from
+# /proc/sys/kernel/random/boot_id.
+kernel_read_kernel_sysctls(lodeline_proxy_t)
+
+# Listener (default 127.0.0.1:8480, any operator-chosen port) and outbound TLS.
+allow lodeline_proxy_t self:tcp_socket { create bind listen accept connect getattr getopt setopt shutdown read write };
+corenet_tcp_bind_generic_node(lodeline_proxy_t)
+corenet_tcp_bind_all_unreserved_ports(lodeline_proxy_t)
+# 8443 and 443 are labeled http_port_t, not unreserved.
+corenet_tcp_bind_http_port(lodeline_proxy_t)
+corenet_tcp_sendrecv_generic_node(lodeline_proxy_t)
+
+# Upstreams. A route may name any https origin on any port, so connect is allowed
+# to every port type, as for the sender. What the proxy may reach is bounded by
+# its own destination checks and per-route origins, not by the port label.
+corenet_tcp_connect_all_ports(lodeline_proxy_t)
+
+# Name resolution for the control plane and upstream hosts.
+sysnet_dns_name_resolve(lodeline_proxy_t)
+auth_use_nsswitch(lodeline_proxy_t)
