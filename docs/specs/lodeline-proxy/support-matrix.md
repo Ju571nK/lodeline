@@ -36,7 +36,7 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 
 | 항목 | 계획된 처리 | 라벨 | 근거 / 비고 |
 |---|---|---|---|
-| 지원 revision | legacy 2025-11-25는 지금처럼. 2026-07-28은 `era`가 `modern`/`dual`인 route에서만, 실제 client 증명(S8) 뒤 | decided (planned) | Q9(지원 revision). 어떤 client도 이 proxy로 2026-07-28을 시험하지 않았다(not run) |
+| 지원 revision | legacy 2025-11-25는 지금처럼. 2026-07-28은 `era`가 `modern`/`dual`인 route에서만, 실제 client 증명(S8) 뒤 | decided (planned) | Q11(지원 revision). 어떤 client도 이 proxy로 2026-07-28을 시험하지 않았다(not run) |
 | route `era` | `legacy`(기본, 지금 동작), `modern`, `dual`. route의 선택 필드, 되돌리기는 `legacy` | decided (planned) | control-plane.md 6.1b. 새 wire 항목 |
 | 세션 | modern 경로에 세션 표 없음. `Mcp-Session-Id`는 무시하고 만들지 않으며 전달하지 않는다 | decided (planned) | 5.3a. 명세: modern 서버는 무시한다(documented) |
 | GET, DELETE | `modern` route는 인증 후 405(`Allow: POST`). `dual` route의 DELETE는 legacy 세션 종료 | decided (planned) | 5.3a. 명세의 405는 documented |

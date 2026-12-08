@@ -20,7 +20,7 @@
 
 ## 2026-12-08 MCP 2026-07-28 슬라이스 계획 (`docs/proxy-mcp-2026-07-28-contract`, S1)
 
-문서만 바꿨다. Rust 코드, schema, golden, 시험, 제품 동작은 바꾸지 않았다. **지금도 모든 route는 `legacy`이고, modern 요청은 인증 뒤 빈 HTTP 400(B1)이다.** 소유자 결정 여덟 항목은 [decisions.md "MCP 2026-07-28 소유자 결정 (2026-12-08)"](decisions.md)에 있다. 계약은 [contracts/README.md "Modern-era routes (N4b)"](contracts/README.md), [contracts/control-plane.md](contracts/control-plane.md) 5.3a·6.1b, [ledger-and-query.md](contracts/ledger-and-query.md) L2, [registry.md](contracts/registry.md) R1·R4에 있고, 지원 표는 [support-matrix.md](support-matrix.md) 1a절(모두 planned, `decided`)이다. CHANGELOG 항목은 없다(아직 나오지 않은 기능의 문서다). 아래 슬라이스는 이 계약대로 새 결정 없이 만들 수 있게 나눈 것이고, 열린 결정은 decisions.md의 "소유자에게 열림" 목록에만 있다.
+문서만 바꿨다. Rust 코드, schema, golden, 시험, 제품 동작은 바꾸지 않았다. **지금도 모든 route는 `legacy`이고, modern 요청은 인증 뒤 빈 HTTP 400(B1)이다.** 소유자 결정 여덟 항목과 Q11(지원 revision)은 [decisions.md "MCP 2026-07-28 소유자 결정 (2026-12-08)"](decisions.md)에 있다. 계약은 [contracts/README.md "Modern-era routes (N4b)"](contracts/README.md), [contracts/control-plane.md](contracts/control-plane.md) 5.3a·6.1b, [ledger-and-query.md](contracts/ledger-and-query.md) L2, [registry.md](contracts/registry.md) R1·R4에 있고, 지원 표는 [support-matrix.md](support-matrix.md) 1a절(모두 planned, `decided`)이다. CHANGELOG 항목은 없다(아직 나오지 않은 기능의 문서다). 아래 슬라이스는 이 계약대로 새 결정 없이 만들 수 있게 나눈 것이고, 열린 결정은 decisions.md의 "소유자에게 열림" 목록에만 있다.
 
 | 슬라이스 | 범위 | 계약 위치 | 의존하는 결정 |
 |---|---|---|---|
