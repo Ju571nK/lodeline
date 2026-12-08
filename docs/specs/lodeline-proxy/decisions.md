@@ -5,7 +5,7 @@
 | 항목 | 현재 결정 | 상태/남은 증거 |
 |---|---|---|
 | 구현 언어 | proxy backend는 Rust/Tokio; manager 기존 stack 유지 | 확정. dependency/MSRV 선택은 D-01에서 별도 검증 |
-| D-01 | **2026-10-10 구조 결정:** relay-first. 원문 bytes를 그대로 중계하고 관찰·정책용으로만 사본을 parse한다. 전달 경로에 SDK typed message를 쓰지 않는다(rmcp 0.16.0 측정: unknown field 유실, version allowlist 없음, version header 미전송, cancel 지연). P1 지원 revision은 잠정 2025-11-25(legacy) 하나. proxy는 rmcp에 의존하지 않으므로 proxy 때문에 MSRV를 바꾸지 않는다 | 부분 결정. 근거: [T-01 probe](../../research/sigil-proxy-t01-probe-2026-10-10.md) + 독립 리뷰(T-01-review). 미결: 프록시 경유 B1 재측정(P1 검증), codex 인증 run. 나머지(B1·M2·M3·M4·m5)는 아래 "D-01 후속 결정"에서 확정. 기존 workspace MSRV 불일치는 별건 #240. **P0 종료(2026-10-11)**: 잔여는 아래 "P0 종료" 절 |
+| D-01 | **2026-10-10 구조 결정:** relay-first. 원문 bytes를 그대로 중계하고 관찰·정책용으로만 사본을 parse한다. 전달 경로에 SDK typed message를 쓰지 않는다(rmcp 0.16.0 측정: unknown field 유실, version allowlist 없음, version header 미전송, cancel 지연). P1 지원 revision은 잠정 2025-11-25(legacy) 하나(2026-12-08: 2026-07-28 계획은 아래 "MCP 2026-07-28 소유자 결정"). proxy는 rmcp에 의존하지 않으므로 proxy 때문에 MSRV를 바꾸지 않는다 | 부분 결정. 근거: [T-01 probe](../../research/sigil-proxy-t01-probe-2026-10-10.md) + 독립 리뷰(T-01-review). 미결: 프록시 경유 B1 재측정(P1 검증), codex 인증 run. 나머지(B1·M2·M3·M4·m5)는 아래 "D-01 후속 결정"에서 확정. 기존 workspace MSRV 불일치는 별건 #240. **P0 종료(2026-10-11)**: 잔여는 아래 "P0 종료" 절 |
 | D-02 | client/proxy/upstream/manager identity 분리. 기존 fleet read token으로 관리 불가. **2026-10-10 사용자 결정(추천안 전부 채택):** 아래 "D-02 결정" 절 | 계약 결정(control-plane.md). 구현·실기 검증은 P1. lodeline-manager 변경 요청은 issue로만 |
 | D-03 | host event와 별도 proxy ledger; 원자적 수집·event-ID dedup. **2026-10-10: ingest 하위 계약 동결**(schema v0.3 envelope·payload, 전체 event dedup, epoch, 422/403/409/424 batch error items; 2026-10-10 개정: identity 불일치·미등록 proxy는 선검사 404 `proxy_unknown`, integrity gap 보고, startup 규칙). 계약 수준·fixture/model 증거만이며 ledger 구현 시험은 P1 | 부분 결정. 남은 항목: retention·dedup tombstone 기간(최대 offline 재시도 기간 대비), invocation projection/query DTO(out-of-order·start-only 규칙), cross-event semantic validation 규칙·시험, 인증 실패·unmatched cancel aggregate 계약, 관리·등록·config·heartbeat DTO. **P0 종료(2026-10-11)**: 잔여는 아래 "P0 종료" 절 |
 | D-04 | **2026-10-10 사용자 결정:** 첫 production 검증 대상은 Rocky Linux 9(RHEL 계열, SELinux enforcing, rpm 배포). 아키텍처별 결과는 별도 baseline으로 기록한다(현재 실기 VM은 aarch64). macOS arm64는 개발 환경 | 대상 OS 확정. validation.md의 limits/benchmark 목표는 초기 시험 기준이며 성능 보장 아님. Ubuntu 24.04 x86_64 권고안은 대체됨 |
@@ -37,7 +37,7 @@ T-01 리뷰(B1, M2–M4, m5) 후속 결정. 독립 리뷰(review-lead, 2026-10-1
 
 | 항목 | 결정 | 상태·근거 |
 |---|---|---|
-| B1 modern 요청 | 인증을 먼저 검사한다(미인증은 401). `server/discover`, `io.modelcontextprotocol/protocolVersion` `_meta`, allowlist 밖 `MCP-Protocol-Version` 헤더는 upstream에 전달하지 않고 HTTP 400 + empty body로 답한다. legacy-only 동안 -32022/-32020/-32601을 내보내지 않는다. 감사: method·protocol_version `unknown` start + protocol_error/not_sent/`modern_request_unsupported` completion, 원문 method 미기록 | 확정. 2026-07-28 streamable-http Backward Compatibility, T-01 측정. 실제 proxy 경유 Claude 재측정은 P1 검증 |
+| B1 modern 요청 | 인증을 먼저 검사한다(미인증은 401). `server/discover`, `io.modelcontextprotocol/protocolVersion` `_meta`, allowlist 밖 `MCP-Protocol-Version` 헤더는 upstream에 전달하지 않고 HTTP 400 + empty body로 답한다. legacy-only 동안 -32022/-32020/-32601을 내보내지 않는다(2026-12-08 개정: 이 행은 `era: legacy` route에는 계속 적용되고, `modern`/`dual` route를 만드는 슬라이스 S4 전까지는 모든 route에 적용된다. 아래 "MCP 2026-07-28 소유자 결정"). 감사: method·protocol_version `unknown` start + protocol_error/not_sent/`modern_request_unsupported` completion, 원문 method 미기록 | 확정. 2026-07-28 streamable-http Backward Compatibility, T-01 측정. 실제 proxy 경유 Claude 재측정은 P1 검증 |
 | M2 upstream version | route 등록·health 확인에서 upstream initialize revision이 allowlist 밖이면 route를 unsupported로 표시한다. 런타임에는 initialize 응답(SSE 포함)을 한도 안에서 buffer해 판단하고, allowlist 밖이면 downstream에 전달하지 않고 upstream session을 DELETE하며 protocol_error/sent/`upstream_version_unsupported`로 기록한다. bytes는 재작성하지 않는다 | **확정(2026-10-10, 사용자 결정 A).** P1 allowlist는 2025-11-25 하나다. 알려진 제한: codex-cli 0.162.0은 initialize에서 2025-06-18을 제시하므로(측정), 2025-06-18도 지원하는 upstream은 2025-06-18로 답하고 proxy가 이를 거절한다. 이 조합은 P1에서 동작하지 않으며 P1 capability/support 표에 명시한다. 2025-06-18 추가는 버전별 fixture·계약 상수·scope key 값과 독립 리뷰를 갖춘 별도 작업이다 |
 | M3 header 정책 | 요청 방향: downstream `Authorization`, `Cookie`, proxy 인증 헤더 제거, upstream 자격증명은 route에서 주입, `Origin`은 PX-014로 검사하고 미전달. 응답 방향: upstream `WWW-Authenticate`, `Set-Cookie` 제거, upstream 401/403은 고정 proxy 오류로 변환. `Forwarded`/`X-Forwarded-*`/`User-Agent` 정책 명시. proxy가 downstream session id를 발급해 (principal, route, upstream session)에 **1:1**로 묶고, `Last-Event-ID` 재개는 묶인 session 안에서만 허용. 항목별 거부 테스트 | 확정(D-02 계약에 포함). PX-008/009/014, AC-04/08 |
 | M4 cancel 순서 | dispatch 전 관찰한 `notifications/cancelled`는 해당 요청을 **dispatch하지 않음**을 뜻한다. unknown/not_sent/`cancelled_before_dispatch`로 기록하고 client에 응답하지 않는다. 아직 도착하지 않은 id의 cancel 보류는 짧은 한도 후 폐기(PX-013). dispatch 후 cancel은 전달 + cancel_requested, 무응답이면 cancel_no_response | 확정. PX-006/013/015, 2025-11-25 cancellation |
@@ -296,3 +296,34 @@ Q9(뒤 항목의 순서)는 정하지 않았다. 순서를 기록하지 않는�
 | E6 | `tools/list` | enforce가 있어도 `tools/list` 응답을 거르지 않는다 |
 
 단계: 슬라이스 1은 S1 계약과 문서(이 변경), S2 proxy-api DTO·schema·golden·hash 안정성, S3 proxy의 규칙 compile·평가·기록과 차분 시험, S4 서버 ingest·ledger v4·조회·PUT 감사·e2e(S3와 병렬), S5 콘솔(W7), S6 안내 문서·배포 순서·우회 경계·loadgen 수치. 슬라이스 2는 관찰 기간, S7 실제 client 거절 시험(E2), S8 enforce 계약(E1·E2·E5), S9 proxy의 enforce와 장애 시험, S10 승급 조건과 근거 보고서(E4), S11 검토·검증·지원 표·릴리스 노트 순서다. 뒤 항목(인자 속 URL host·IP, tool 정의 hash 고정, rate limit, 형식 있는 비밀)은 각각 계약과 승인을 따로 받는다.
+
+## MCP 2026-07-28 소유자 결정 (2026-12-08)
+
+소유자가 "권장안으로 승인"했다(조사 보고서의 권고 여덟 항목 전부). 이 절은 결정만 기록한다. 코드, schema, golden, 시험은 바뀌지 않았고 구현 PR은 슬라이스별로 따로 낸다([execution.md](execution.md) "2026-12-08 MCP 2026-07-28 슬라이스 계획"). 계약 문구는 [contracts/README.md](contracts/README.md) "Modern-era routes (N4b)", [contracts/control-plane.md](contracts/control-plane.md) 5.3a·6.1b, [contracts/ledger-and-query.md](contracts/ledger-and-query.md) L2, [contracts/registry.md](contracts/registry.md) R1·R4, [support-matrix.md](support-matrix.md) 1a절에 있다. 명세는 2026-12-08에 2026-07-28 공식 쪽(changelog, Streamable HTTP, versioning, cancellation, schema)을 다시 읽고 적었고, 그 쪽에 없는 문장은 계약에 `[inferred]`로 표시했다.
+
+| # | 항목 | 결정 |
+|---|---|---|
+| 1 | 방향 | A안, modern pass-through를 단계적으로. S1(계약)이 먼저이고, 실제 client 증명(S8)이 끝나기 전에는 modern 기능을 사용자에게 내지 않는다 |
+| 2 | B1 | 인증 뒤 빈 HTTP 400(modern 표지는 upstream에 보내지 않음)은 S4가 나가기 전까지 모든 route에, `legacy` route에는 영원히 유지한다 |
+| 3 | 번역 | B안(두 시대 사이 번역)은 하지 않는다. relay-first(D-01) 유지 |
+| 4 | route `era` | config 문서의 route별 선택 필드 `era`: `legacy`(기본, 지금 동작), `modern`, `dual`. 새 config 필드를 승인했다. `legacy`는 직렬화하지 않아 기존 hash는 그대로다 |
+| 5 | 헤더와 본문 불일치 | `Mcp-Method`, `Mcp-Name`, `MCP-Protocol-Version`이 본문·`_meta`와 어긋나면 HTTP 400으로 거절하고 기존 `protocol_error`로 기록한다. 새 reason kind는 없다(Q10이 버전 헤더에 한 것과 같다) |
+| 6 | `subscriptions/listen` | 첫 modern 슬라이스에서는 고정 오류로 거절하고 unsupported로 기록한다 |
+| 7 | tasks, MRTR | modern route에서도 tasks는 미지원. MRTR(`resultType: "input_required"`)은 중계하고 재시도마다 별도 invocation이다 |
+| 8 | Cursor 조사 | S4 전에 Cursor가 무엇을 보내는지 작게 조사한다(소유자 로그인 필요, S1 범위 밖) |
+
+함께 승인한 것: 이벤트 어휘와 registry 버전의 새 `ProtocolVersion` 값 `2026-07-28`. 서버와 콘솔이 먼저 받고, 그 뒤에 어떤 proxy가 내보낸다. 배포 순서는 서버·콘솔, proxy, 그 다음 route의 `era` 순이고 되돌리기는 `era: legacy`다(contracts/control-plane.md 6.1b).
+
+Q11(지원 revision, 조사 보고서 G1)의 답: 지금 지원하는 revision은 2025-11-25(legacy) 하나다. 2026-07-28은 `modern`/`dual` route에서 S8 통과 뒤에 지원한다. 위 "소유자 결정 (2026-11-28)" 절 끝의 Q9(뒤 항목의 순서)는 이 문항과 관계없고 여전히 정하지 않았다.
+
+### 이 결정이 닫지 못한 항목 (소유자에게 열림)
+
+계약은 아래 각 항목에 기본값을 두고 S2 이후를 진행할 수 있게 했다. 기본값을 바꾸고 싶으면 소유자가 정한다.
+
+1. 새 `era` 값을 아직 모르는 proxy가 config를 받아 멈추는 것을 서버가 미리 막을지. 권고: status `capabilities`에 닫힌 토큰 하나(예: `era_v1`)를 더하고, `era`가 `legacy`가 아닌 PUT은 그 토큰이 없으면 409 `invalid_state`로 막는다(D7 B와 같은 방식). 이것은 새 wire 항목이다. 계약의 기본값은 "S4 전의 proxy는 `legacy` 아닌 값을 잘못된 config로 거절한다"이다.
+2. `proxy.config_put` 감사 기록에 route별 `era`를 넣을지. 계약의 기본값은 넣지 않는다.
+3. `modern` route에서 `upstream_protocol`이 계속 필수이고 `2025-11-25`만 허용되는 것이 어색한지(계약의 기본값은 그대로 필수). 바꾸면 필수 여부가 바뀐다.
+4. `subscriptions/listen` 거절의 기록에 기존 reason `modern_request_unsupported`를 재사용하는 것(새 reason 없음, `tasks/*`는 `task_augmentation_unsupported`).
+5. 호출의 재시도(MRTR)와 첫 호출을 잇는 필드는 만들지 않는다고 계약에 적었다. 잇고 싶으면 새 필드 승인이 필요하다.
+6. 2026-07-28 tasks 확장이 요청 없이 돌려주는 task handle의 모양을 proxy가 어떻게 알아볼지는 정하지 않았다. 계약은 중계만 정하고 인식은 S7 조사로 넘겼다.
+7. `Method` 어휘에 `server/discover` 값을 더할지(새 enum 값). 계약은 더하지 않고 method `unknown`으로 기록한다.

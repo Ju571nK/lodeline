@@ -50,6 +50,7 @@ The ordinary read view (`entry_view`) carries every immutable field **except
   is right.
 - `protocol_version` and `canon` are closed enums. Adding a revision or a canon
   version is a contract update.
+  Planned (decided 2026-12-08, slice S2): `protocol_version` gains `2026-07-28` beside `2025-11-25`, accepted by the server before any proxy uploads it. An older server rejects an upload that carries it through the same closed parse (README N4b item 10).
 - The server deletes an entry when no retained row names it and its last upload,
   a byte-identical duplicate included, is more than R + M old (README retention row,
   ledger-and-query L1). A later upload of the same ref is new, and a start or
@@ -195,6 +196,7 @@ Derivation:
    and a separate chain. There is **no marker and no comparison** across it. A
    change of visibility must not be shown as removals (AC-02). **[OPEN]** O-6:
    whether a cross-scope link is wanted in P1 (default: no).
+   So a route that moves between eras (control-plane.md 6.1b), or a `dual` route observed in both, has one chain per `protocol_version`, with no marker across them.
 
 A marker never creates `added`/`removed`/`changed` records. Manager shows it as
 "baseline reset", with the cause and whether links exist.
