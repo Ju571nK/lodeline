@@ -71,7 +71,7 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 
 | OS | 상태 | 라벨 | 제한 |
 |---|---|---|---|
-| Rocky Linux 9 (SELinux enforcing, rpm) | **production 첫 검증 대상** | decided (D-04, 2026-10-10 사용자 결정) | proxy 시험 전. 아키텍처별(aarch64 실기 VM, x86_64) baseline을 분리해 기록한다. T-01 probe는 Linux에서 실행하지 않았다(unverified). 2026-12-02 소유자 결정(Q5 A, Q7 A): 4 vCPU Rocky 9 호스트와 성능 목표는 4 vCPU Rocky 9 호스트를 확보할 때까지 보류하고 그때까지 성능은 측정하지 않은 것으로 적는다. proxy는 SELinux 도메인 없이 unconfined로 낸다 |
+| Rocky Linux 9 (SELinux enforcing, rpm) | **production 첫 검증 대상** | decided (D-04, 2026-10-10 사용자 결정) | proxy 시험 전. 아키텍처별(aarch64 실기 VM, x86_64) baseline을 분리해 기록한다. T-01 probe는 Linux에서 실행하지 않았다(unverified). 2026-12-02 소유자 결정(Q5 A, Q7 A): 4 vCPU Rocky 9 호스트와 성능 목표는 4 vCPU Rocky 9 호스트를 확보할 때까지 보류하고 그때까지 성능은 측정하지 않은 것으로 적는다. proxy는 SELinux 도메인 없이 unconfined로 낸다. 2026-12-08 `lodeline_proxy_t` 도메인을 Rocky Linux 9.9 x86_64(selinux-policy 38.1.86-1.el9, Enforcing)에서 한 번 시험해 proxy·server AVC 0건, 시나리오 27/27 두 route, 거부 route 401, 재시작 전후 `lodeline_proxy_t`를 확인했다. 모듈을 불러온 호스트에서만 적용되며 aarch64와 업그레이드는 시험하지 않았다 |
 | macOS arm64 | 개발·probe 환경. production 대상 아님 | measured (probe·fixture) | 지원 보장 아님 |
 | Windows 서비스 | 별도 검증 전 미지원 표시 | decided (contract 후보 문구 + D-04) | [contracts/README.md](contracts/README.md) "Bootstrap 구성 후보". D-04의 첫 대상은 Rocky 9이며 Windows 시험 기록은 없다(unverified) |
 | 그 밖의 OS | P1 미지원 | decided (D-04: P1 production 대상은 Rocky Linux 9, macOS는 개발 환경) | 시험 기록 없음. 추가하려면 별도 호환성·실기 검증 |

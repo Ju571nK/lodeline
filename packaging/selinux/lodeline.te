@@ -3,8 +3,8 @@ policy_module(lodeline, 0.2.0)
 ## Lodeline SELinux policy (#69). Confines the four de-rooted lodeline daemons (#10)
 ## into dedicated domains instead of unconfined_service_t. Authored from the
 ## observed access on Rocky/RHEL 9 (audit2allow), tightened to interfaces.
-## The proxy rules (lodeline_proxy_t) are written from the code and not yet
-## verified on a host: see packaging/selinux/README.md.
+## The proxy rules (lodeline_proxy_t) passed an Enforcing run on Rocky Linux 9.9
+## x86_64 on 2026-12-08: see packaging/selinux/README.md.
 
 require {
     type cgroup_t;
@@ -173,6 +173,9 @@ manage_files_pattern(lodeline_server_t, lodeline_server_var_lib_t, lodeline_serv
 manage_dirs_pattern(lodeline_server_t, lodeline_server_var_log_t, lodeline_server_var_log_t)
 manage_files_pattern(lodeline_server_t, lodeline_server_var_log_t, lodeline_server_var_log_t)
 
+# The proxy ledger (proxy-ledger.sqlite) runs in WAL mode; its -shm file is mapped.
+allow lodeline_server_t lodeline_server_var_lib_t:file map;
+
 # Listen + accept on the lodeline port.
 allow lodeline_server_t self:tcp_socket { create bind listen accept getattr getopt setopt shutdown read write };
 corenet_tcp_bind_generic_node(lodeline_server_t)
@@ -186,7 +189,7 @@ auth_use_nsswitch(lodeline_server_t)
 corecmd_exec_bin(lodeline_server_t)
 
 ########################################
-# Proxy (written from the code, not yet verified on a host). It reads its config
+# Proxy (written from the code, then verified on a host). It reads its config
 # and key material, keeps one state directory (lock, JSON markers, SQLite WAL
 # databases), listens on one TCP port, and connects out over TLS to the control
 # plane and to the upstreams a route names. It starts no process, writes no log

@@ -5,6 +5,7 @@ Referenced by `maintainer-scripts` in `[package.metadata.deb]`
 token in each with the systemd integration snippet derived from
 `[package.metadata.deb.systemd-units]` (daemon-reload on install; stop on
 remove; **no** enable/start). The proxy package never loads an SELinux module:
-the proxy domain is deferred to hardware verification and runs unconfined.
+the SELinux proxy domain belongs to the rpm path (`packaging/selinux/`), and Debian
+and Ubuntu do not use SELinux.
 
 Keep the literal string `#DEBHELPER#` out of comments in these files.

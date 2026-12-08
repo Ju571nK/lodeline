@@ -6,8 +6,10 @@
 # the referenced certificate/key/secret files (private files owned by the
 # lodeline-proxy user, mode 0600), run `lodeline-proxy check-config`, then enable.
 #
-# SELinux: the lodeline-proxy domain is deferred to hardware verification; until
-# then the daemon runs unconfined.
+# SELinux: with the lodeline SELinux module loaded (packaging/selinux) the daemon
+# runs as lodeline_proxy_t, which passed an Enforcing run on Rocky Linux 9.9 x86_64
+# (selinux-policy 38.1.86-1.el9, 2026-12-08). The package never loads the module;
+# without it the daemon runs unconfined.
 
 [Unit]
 Description=Lodeline Proxy — standalone MCP relay with audit

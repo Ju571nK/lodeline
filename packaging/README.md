@@ -34,8 +34,10 @@ and it uses its own `StateDirectory=lodeline-proxy` (`/var/lib/lodeline-proxy`),
 shared with another daemon. Copy the example, create the referenced certificate,
 key and secret files (private files owned by `lodeline-proxy`, mode 0600), run
 `lodeline-proxy check-config --config /etc/lodeline/proxy.yaml`, then
-`systemctl enable --now lodeline-proxy`. The SELinux domain for the proxy is
-deferred to hardware verification; until then it runs unconfined.
+`systemctl enable --now lodeline-proxy`. With the `lodeline` SELinux module loaded
+(`packaging/selinux/README.md`) the proxy runs as `lodeline_proxy_t`, verified on Rocky
+Linux 9.9 x86_64 on 2026-12-08; the package never loads the module, so without it the
+proxy runs unconfined.
 The operator and user guide, from certificates to client setup, is [docs/install-proxy.md](../docs/install-proxy.md).
 The proxy `.deb` and `.rpm` are experimental release assets, checked by `packaging/check_proxy_package.sh` before upload. The check refuses any enable or start of the unit, with one exception: the `deb-systemd-helper enable` that the generated deb script runs only inside `if deb-systemd-helper --quiet was-enabled <same unit>; then`, which keeps an enable the admin already made and does nothing on a fresh install.
 

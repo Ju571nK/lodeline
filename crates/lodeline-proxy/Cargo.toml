@@ -66,7 +66,8 @@ tokio = { workspace = true, features = ["test-util"] }
 # OS packages (#245). Build with `packaging/build.sh proxy`. See packaging/README.md.
 # Installed DISABLED: no live /etc/lodeline/proxy.yaml is shipped (only .example),
 # post-install does daemon-reload only (no enable, no start, no semodule). The
-# SELinux domain is deferred to hardware verification; the proxy runs unconfined.
+# SELinux domain `lodeline_proxy_t` lives in packaging/selinux and is loaded by the
+# admin; without the module the proxy runs unconfined.
 
 [package.metadata.deb]
 name = "lodeline-proxy"

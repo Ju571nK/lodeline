@@ -17,11 +17,17 @@ file-integrity monitoring by design) but is otherwise tightly confined; the
 sender/server only touch their own state, the agent's event log/socket, and the
 network they need.
 
-## The proxy domain (not yet verified on a host)
+## The proxy domain
 
-`lodeline_proxy_t` is written from what `lodeline-proxy` does at run time. It has
-not been loaded or run in Enforcing mode on a host yet, and the proxy docs still
-say it runs unconfined until that test has passed. Do not rely on it before then.
+`lodeline_proxy_t` is written from what `lodeline-proxy` does at run time. It ran
+in Enforcing mode on Rocky Linux 9.9 x86_64 (selinux-policy 38.1.86-1.el9) on
+2026-12-08 with no AVC records for it or for `lodeline_server_t`: every proxy
+scenario passed, a refused route answered 401, the spool drained after a server
+outage, and the proxy was `lodeline_proxy_t` before and after a restart. That run
+did not cover aarch64, other policy versions, a public HTTPS upstream or an upgrade
+over a host that already loads an older module. The run found one missing rule, for
+the server: `lodeline_server_t` needs `map` on its state files for the SQLite
+shared-memory file of the proxy ledger.
 
 | what | label | access |
 |------|-------|--------|
