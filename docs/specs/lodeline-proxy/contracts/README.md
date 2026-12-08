@@ -74,7 +74,7 @@ P1 invocation started/completed와 nonterminal cancel_requested 관찰만 정의
 - producer는 정확한 schema를 지킨다. 새 버전은 consumer 지원 확인 후 보낸다.
   알 수 없는 schema_version/event_type은 수집에서 명시적으로 거절하고 producer가 spool을 유지한다.
 - 완료 이벤트가 먼저 수신되거나 시작만 남은 상태를 index가 표현할 수 있어야 한다.
-- **MCP 2026-07-28 (planned).** `invocation.started.protocol_version` gains the closed value `2026-07-28` in slice S2; the server and console accept it before any proxy emits it. A start that the proxy refuses before dispatch on a modern path keeps `method` and `protocol_version` both `unknown`. See "Modern-era routes (N4b)".
+- **MCP 2026-07-28.** `invocation.started.protocol_version` gained the closed value `2026-07-28` in slice S2; the server and console accept it before any proxy emits it. A start that the proxy refuses before dispatch on a modern path keeps `method` and `protocol_version` both `unknown`. See "Modern-era routes (N4b)".
 - **would-deny 기록(P2 슬라이스 1, 소유자 결정 2026-12-02, W3).** `invocation.started` payload에만 선택 필드
   `decision: {kind: "would_deny", rule_id}`가 올 수 있다. `kind`는 값이 하나뿐인 닫힌 enum이고 `rule_id`는 적용된 config의
   규칙 id이며([control-plane.md 6.1a](control-plane.md)) 첫 번째로 맞은 규칙 하나만 적는다. tool 이름, 인자, 규칙 본문은 싣지 않는다.
@@ -252,7 +252,7 @@ HTTP 400과 빈 body, upstream 호출 0회, 감사는 `protocol_error`/`not_sent
 
 ## MCP 2026-07-28 (slices S2 to S7)
 
-Planned and not implemented. Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). Every route stays `legacy` until its operator sets `era`, and nothing modern ships to users before the real-client proof (S8). Where each topic lives:
+Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). Slices S2 and S3 are implemented (the value, the route field `era` and the guard that accepts only `legacy`); S4 to S7 are planned and not implemented. Every route stays `legacy` until its operator sets `era`, and nothing modern ships to users before the real-client proof (S8). Where each topic lives:
 
 - Route `era` (`legacy`, `modern`, `dual`), `dual` selection by request shape, rollback, upgrade order: [control-plane.md 6.1b](control-plane.md) (S2 field, S4 behavior).
 - No session table, ignored `Mcp-Session-Id` and `Last-Event-ID`, GET and DELETE answers, SSE response headers: [control-plane.md 5.3a](control-plane.md) (S4, S7).
@@ -321,7 +321,7 @@ missing, malformed, extension, or otherwise unlisted values become literal
 `unknown`, including on rejected calls. Do not echo, truncate, hash or attach
 an unknown original value in another event field or validation error.
 
-`protocol_version` is exactly `2025-11-25` or `unknown` (planned: `2026-07-28` joins the enum in slice S2, see "Modern-era routes (N4b)"; no proxy emits it before slice S4). Emit the revision only
+`protocol_version` is exactly `2025-11-25`, `2026-07-28` or `unknown` (`2026-07-28` joined the enum in slice S2, see "Modern-era routes (N4b)"; no proxy emits it before slice S4). Emit the revision only
 from validated negotiated protocol context mapped to this audit vocabulary;
 otherwise emit literal `unknown`. An `initialize` start is always `unknown`
 (schema-enforced): the revision is negotiated only in the response. Never copy a proposed revision or an HTTP
@@ -605,7 +605,7 @@ The planned second constant, `2026-07-28`, and its per-route opt-in are specifie
 
 ### Modern-era routes (N4b: MCP revision 2026-07-28, planned, slices S4 to S7)
 
-Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). **Nothing in this subsection is implemented.** Every route is `legacy` today, and the rules above (B1 empty 400 for every modern marker, `-32022`, `-32020` and `-32601`-with-404 never sent) stay in force on a `legacy` route forever and on every route until slice S4 ships. Nothing modern ships to users before the real-client proof (slice S8). The route field `era` and the `dual` selection rule are in [control-plane.md 6.1b](control-plane.md); the header and session rows are in [control-plane.md 5.3a](control-plane.md).
+Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). **Only item 10 (S2, S3) is implemented here; the rest of this subsection is not.** Every route is `legacy` today, and the rules above (B1 empty 400 for every modern marker, `-32022`, `-32020` and `-32601`-with-404 never sent) stay in force on a `legacy` route forever and on every route until slice S4 ships. Nothing modern ships to users before the real-client proof (slice S8). The route field `era` and the `dual` selection rule are in [control-plane.md 6.1b](control-plane.md); the header and session rows are in [control-plane.md 5.3a](control-plane.md).
 
 Spec source, read on 2026-12-08: the 2026-07-28 changelog, Streamable HTTP, versioning, cancellation and schema pages under `https://modelcontextprotocol.io/specification/2026-07-28/`. A sentence they do not state is marked `[inferred]`. The proxy stays relay-first (D-01): it parses a copy, forwards the request bytes untouched, and writes only the refusals listed in item 4.
 
@@ -613,7 +613,7 @@ Spec source, read on 2026-12-08: the 2026-07-28 changelog, Streamable HTTP, vers
 
 | Item | Where | Slice |
 |---|---|---|
-| Route `era`, `dual` selection, rollback, upgrade order | control-plane.md 6.1b | S2 (field), S4 (behavior) |
+| Route `era`, `dual` selection, rollback, upgrade order | control-plane.md 6.1b | S2 (field, implemented), S4 (behavior) |
 | No session table, session id and `Last-Event-ID` ignored, GET and DELETE answers | control-plane.md 5.3a | S4 |
 | Check order, header checks, Base64 sentinel (items 2 and 3) | this subsection | S4, S5 |
 | Error bodies, `-32020`, `-32022`, `-32601` (item 4) | this subsection | S4 |
@@ -623,7 +623,7 @@ Spec source, read on 2026-12-08: the 2026-07-28 changelog, Streamable HTTP, vers
 | MRTR records (item 8) | this subsection | S7 |
 | SSE response headers (control-plane.md 5.3a) | control-plane.md | S7 |
 | Route health on a modern route (item 9) | this subsection | S6 |
-| `2026-07-28` in events, ledger and registry; older-server answer (item 10) | this subsection, [ledger-and-query.md](ledger-and-query.md) L2, [registry.md](registry.md) R1 | S2, S3 |
+| `2026-07-28` in events, ledger and registry; older-server answer (item 10) | this subsection, [ledger-and-query.md](ledger-and-query.md) L2, [registry.md](registry.md) R1 | S2, S3 (implemented) |
 | `would_deny` and audit with confirmed names (item 2) | this subsection, control-plane.md 6.1a | S5 |
 
 **1. Request path.** A modern-path request has no session. The proxy keeps no session table for it, issues no `Mcp-Session-Id`, ignores an incoming one and forwards none (control-plane.md 5.3a). Each request is classified alone. There is no `initialize`: a request that would need one is refused by item 4. A `notifications/cancelled` POST on the modern path is relayed untouched like any other notification: no cancel matching, no `cancel_requested`, no counter, and `cancelled_before_dispatch` never applies on a modern path `[inferred: the spec defines no client-sent notification on HTTP and says closing the stream is the cancellation]`. Every other notification is relayed with no event, as on a legacy route, but the version header rule of item 3 applies to it, because the spec says every POST carries `MCP-Protocol-Version`. `Mcp-Method` is checked on a notification only when present.
@@ -682,10 +682,10 @@ Where each code is sent and where it is not:
 
 **9. Route health on a modern route (S6).** Passive marks from runtime answers (route_health.rs) stay. The active health check that legacy routes do with `initialize` is replaced on a `modern` route by `server/discover`: the answer's `supportedVersions` must include `2026-07-28`, otherwise the route is `unsupported` with the existing reason `upstream_version_unsupported`; an advertised `io.modelcontextprotocol/tasks` extension marks it `unsupported` with `upstream_capability_unsupported`; an unreadable answer within the bound marks it with `upstream_initialize_unreadable`. No new reason is added `[inferred: reuse of the existing route reasons, which the status schema already lists]`. On a `dual` route the legacy `initialize` check stays and the discover check is added. Slices S2 to S5 do not change route health, so a `modern` route is not health-checked until S6.
 
-**10. Vocabulary: events, ledger, registry and the older server (S2, S3).** The new value `2026-07-28` joins the closed `protocol_version` enum of `invocation.started` and the `RegistryProtocolVersion` of registry entries (owner decision, 2026-12-08). The server and the console accept it before any proxy emits it.
+**10. Vocabulary: events, ledger, registry and the older server (S2, S3, implemented).** The new value `2026-07-28` joins the closed `protocol_version` enum of `invocation.started` and the `RegistryProtocolVersion` of registry entries (owner decision, 2026-12-08). The server and the console accept it before any proxy emits it.
 
-- Event schema and DTO: `proxy-event.schema.json` and `ProtocolVersion` (`crates/lodeline-proxy-api/src/event.rs:14`) gain the value in S2; so do `registry-entry.schema.json` and `RegistryProtocolVersion` (`crates/lodeline-proxy-api/src/registry.rs:21`). `UpstreamProtocol` (`crates/lodeline-proxy-api/src/config.rs:127`) gains none. Goldens and `check_schema.py` cases are S2's.
-- Server ingest: the SV-4 check (`crates/lodeline-server/src/proxy/ingest.rs:290`) matches a start's `protocol_version` against the registry entry's, one arm per value; S3 adds the `2026-07-28` arm.
+- Event schema and DTO: `proxy-event.schema.json` and `ProtocolVersion` (`crates/lodeline-proxy-api/src/event.rs:14`) gained the value in S2; so did `registry-entry.schema.json` and `RegistryProtocolVersion` (`crates/lodeline-proxy-api/src/registry.rs:21`). `UpstreamProtocol` (`crates/lodeline-proxy-api/src/config.rs`) gained none. Goldens and `check_schema.py` cases are S2's.
+- Server ingest: the SV-4 check (`crates/lodeline-server/src/proxy/ingest.rs:290`) matches a start's `protocol_version` against the registry entry's, one arm per value; S3 added the `2026-07-28` arm.
 - Ledger: the `protocol_version` column is plain `TEXT` with no `CHECK` (`crates/lodeline-server/src/proxy/ledger.rs:545`) and the projection copies the start's value (`ledger-and-query.md` L2), so the new value needs no migration and no schema version bump. The inventory scope key contains `protocol_version` (registry.md R4), so a route's tool baseline under `2026-07-28` is a new scope (control-plane.md 6.1b).
 - Console: it types `protocol_version` as a string and prints it (`apps/manager/web/src/api/proxies.ts:179` and `:263`, `InvocationDetailView.tsx:51`, `Inventory.tsx:146`), so the value displays without a console change; a label is S3's option.
 - An `initialize` start must still carry `unknown` (`event.rs:166`); a modern path has none.

@@ -50,7 +50,7 @@ The ordinary read view (`entry_view`) carries every immutable field **except
   is right.
 - `protocol_version` and `canon` are closed enums. Adding a revision or a canon
   version is a contract update.
-  Planned (decided 2026-12-08, slice S2): `protocol_version` gains `2026-07-28` beside `2025-11-25`, accepted by the server before any proxy uploads it. An older server rejects an upload that carries it through the same closed parse (README N4b item 10).
+  Since slice S2 (decided 2026-12-08): `protocol_version` has `2026-07-28` beside `2025-11-25`, accepted by the server before any proxy uploads it. An older server rejects an upload that carries it through the same closed parse (README N4b item 10).
 - The server deletes an entry when no retained row names it and its last upload,
   a byte-identical duplicate included, is more than R + M old (README retention row,
   ledger-and-query L1). A later upload of the same ref is new, and a start or
