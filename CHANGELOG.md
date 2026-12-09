@@ -9,7 +9,8 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Added
 
-- The proxy event and registry value `protocol_version` `2026-07-28` and the optional route field `era` (`legacy`, `modern`, `dual`) exist, but nothing behaves modern: no proxy emits the value, and the config PUT and the proxy accept only `era` `legacy` until a later release, so a config with `modern` or `dual` is refused with 422 `semantic_invalid` and a proxy keeps its previous config. Upgrade the server first, then the proxies.
+- The proxy event and registry value `protocol_version` `2026-07-28` and the optional route field `era` (`legacy`, `modern`, `dual`) exist, but nothing behaves modern: no proxy emits the value, and a proxy refuses a config that has `era` `modern` or `dual` and keeps its previous config. Upgrade the server first, then the proxies.
+- A config PUT with a route `era` of `modern` or `dual` is refused with 409 `invalid_state` unless the proxy's latest applied status lists the new capability token `era_v1`, and no proxy reports it yet, so such a config cannot be stored. An accepted PUT adds an `era` object to its signed `proxy.config_put` audit record only when a route is not `legacy`. A server that predates this object cannot open an audit file that holds such a record.
 
 ## [0.25.1] - 2026-12-08
 

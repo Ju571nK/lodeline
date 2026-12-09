@@ -321,7 +321,9 @@ Q11(지원 revision, 조사 보고서 G1)의 답: 지금 지원하는 revision�
 계약은 아래 각 항목에 기본값을 두고 S2 이후를 진행할 수 있게 했다. 기본값을 바꾸고 싶으면 소유자가 정한다.
 
 1. 새 `era` 값을 아직 모르는 proxy가 config를 받아 멈추는 것을 서버가 미리 막을지. 권고: status `capabilities`에 닫힌 토큰 하나(예: `era_v1`)를 더하고, `era`가 `legacy`가 아닌 PUT은 그 토큰이 없으면 409 `invalid_state`로 막는다(D7 B와 같은 방식). 이것은 새 wire 항목이다. 계약의 기본값은 "S4 전의 proxy는 `legacy` 아닌 값을 잘못된 config로 거절한다"이다.
+   - 2026-12-09 소유자가 권고대로 승인했다: 닫힌 status 토큰 `era_v1`. `legacy`가 아닌 `era`가 있는 PUT은 proxy의 최신 적용 status에 `era_v1`이 없으면 409 `invalid_state`다. proxy는 S4 전까지 이 토큰을 보내지 않는다.
 2. `proxy.config_put` 감사 기록에 route별 `era`를 넣을지. 계약의 기본값은 넣지 않는다.
+   - 2026-12-09 소유자가 넣기로 승인했다: 받아들인 config의 기록에 `era` 객체를 더하고, `legacy`가 아닌 route만 route ID에서 값(`modern` 또는 `dual`)으로 잇는다. 모든 route가 `legacy`이면 기록의 모양은 그대로다.
 3. `modern` route에서 `upstream_protocol`이 계속 필수이고 `2025-11-25`만 허용되는 것이 어색한지(계약의 기본값은 그대로 필수). 바꾸면 필수 여부가 바뀐다.
 4. `subscriptions/listen` 거절의 기록에 기존 reason `modern_request_unsupported`를 재사용하는 것(새 reason 없음, `tasks/*`는 `task_augmentation_unsupported`).
 5. 호출의 재시도(MRTR)와 첫 호출을 잇는 필드는 만들지 않는다고 계약에 적었다. 잇고 싶으면 새 필드 승인이 필요하다.

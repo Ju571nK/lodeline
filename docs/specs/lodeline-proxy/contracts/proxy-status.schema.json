@@ -682,10 +682,11 @@
       "type": "array",
       "maxItems": 16,
       "uniqueItems": true,
-      "description": "What this proxy build can read from the server. Optional: absent reads as none, and a proxy that predates it omits it. The closed token set is policy_v1 (reads per-route policy rules from the config document). An unknown token is refused with the whole report. A server that predates the field refuses the report too, so upgrade the server before the proxies. The server keeps the capabilities of the latest applied status and refuses a config PUT with policy rules unless they include policy_v1.",
+      "description": "What this proxy build can read from the server. Optional: absent reads as none, and a proxy that predates it omits it. The closed token set is policy_v1 (reads per-route policy rules from the config document) and era_v1 (reads a route era other than legacy). An unknown token is refused with the whole report. A server that predates the field refuses the report too, so upgrade the server before the proxies. The server keeps the capabilities of the latest applied status, refuses a config PUT with policy rules unless they include policy_v1, and refuses one with a route era other than legacy unless they include era_v1.",
       "items": {
         "enum": [
-          "policy_v1"
+          "policy_v1",
+          "era_v1"
         ]
       }
     }

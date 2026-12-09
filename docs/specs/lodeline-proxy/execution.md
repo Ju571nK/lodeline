@@ -26,15 +26,16 @@
 |---|---|---|---|
 | S1 | 이 문서 묶음: 결정 기록, 계약, 지원 표 | 모두 | 1~8 |
 | S2 | `lodeline-proxy-api`: `ProtocolVersion::V2026_07_28`과 `RegistryProtocolVersion::V2026_07_28`, route 필드 `era`(DTO, 검증, 직렬화에서 `legacy` 생략), `proxy-event.schema.json`·`registry-entry.schema.json` enum, golden, `check_schema.py` 사례. 동작은 바꾸지 않는다. S4 전의 proxy는 `legacy` 아닌 `era`를 잘못된 config로 거절한다 | control-plane.md 6.1b, README N4b 10 | 4, 승인한 새 enum 값 |
-| S3 | 서버·콘솔이 값을 먼저 받는다: ingest의 SV-4에 `2026-07-28` arm, 등록 업로드 검사, 조회로 돌려주기, 콘솔 표시(문자열이라 변경이 없을 수 있음), config PUT에서 `era` 검증·저장. 옛 서버의 거절(422)과 proxy 쪽 격리 동작의 시험. 열린 항목 1(capabilities 토큰)을 소유자가 승인하면 여기에 둔다 | ledger-and-query.md L2, registry.md, README N4b 10 | 승인한 새 enum 값, 4 |
-| S4 | proxy 분류기와 요청 경로: `era`에 따른 modern 경로, 세션 표 없음, `Mcp-Session-Id`·`Last-Event-ID` 무시, GET·DELETE 405, 헤더·본문 검사와 순서, `-32020`·`-32022`·`-32601`(tasks, listen), `server/discover` 중계, `dual` 선택. 이 슬라이스가 `legacy` 아닌 `era` 값을 받아들이기 시작한다. S4 전에 Cursor 조사(결정 8) | control-plane.md 5.3a·6.1b, README N4b 1~5·7 | 1, 2, 3, 4, 5, 6, 7, 8 |
+| S3 | 서버·콘솔이 값을 먼저 받는다: ingest의 SV-4에 `2026-07-28` arm, 등록 업로드 검사, 조회로 돌려주기, 콘솔 표시(문자열이라 변경이 없을 수 있음), config PUT에서 `era` 검증·저장. 옛 서버의 거절(422)과 proxy 쪽 격리 동작의 시험. 열린 항목 1(capabilities 토큰)은 소유자가 2026-12-09 승인했고 S4a에 둔다 | ledger-and-query.md L2, registry.md, README N4b 10 | 승인한 새 enum 값, 4 |
+| S4a | 서버 쪽 `era` 보호: status 토큰 `era_v1`, `legacy` 아닌 `era`가 있는 PUT은 최신 적용 status에 `era_v1`이 없으면 409 `invalid_state`, 받아들인 `proxy.config_put` 기록의 `era` 객체. proxy는 `legacy` 아닌 `era`를 계속 거절하고 `era_v1`을 보내지 않는다 | control-plane.md 6.1a·6.1b | 1, 2(2026-12-09 승인) |
+| S4 | proxy 분류기와 요청 경로: `era`에 따른 modern 경로, 세션 표 없음, `Mcp-Session-Id`·`Last-Event-ID` 무시, GET·DELETE 405, 헤더·본문 검사와 순서, `-32020`·`-32022`·`-32601`(tasks, listen), `server/discover` 중계, `dual` 선택. 이 슬라이스가 proxy에서 `legacy` 아닌 `era` 값을 받아들이고 `era_v1`을 보내기 시작한다. S4 전에 Cursor 조사(결정 8) | control-plane.md 5.3a·6.1b, README N4b 1~5·7 | 1, 2, 3, 4, 5, 6, 7, 8 |
 | S5 | 정책과 감사의 확인된 이름: `would_deny`는 검사를 통과한 이름만 보고, `Mcp-Name` Base64 sentinel 풀기, 새 필드 없음 | README N4b 2·3, control-plane.md 6.1a | 5 |
 | S6 | route health: `modern` route는 `server/discover`로 확인, 기존 reason 재사용 | README N4b 9 | 4, 7 |
 | S7 | 스트림: SSE 응답 헤더, 연결 끊김을 취소로 기록(upstream 요청 닫기), MRTR 기록(`input_required`는 `unknown`/`sent`), task handle 모양 조사 | control-plane.md 5.3a, README N4b 6·8 | 6, 7 |
 | S8 | 실제 client 증명: Claude Code(modern route와 legacy route), Codex(legacy), dual-era 시험 fixture, Cursor는 조사 결과에 따라. 이 증명 전에는 modern 기능을 사용자에게 내지 않는다 | support-matrix.md 1a절 | 1 |
 | S9 | 문서, 지원 표 갱신, 릴리스 노트. `planned` 행을 `measured`로 올리는 것은 S8이 끝난 행만 | support-matrix.md | 1 |
 
-순서: S2, S3(서버가 먼저), S4와 S5, S6, S7, S8, S9. S2는 S3 전에 병합할 수 있지만 어떤 proxy도 `2026-07-28`을 내기 전에 S3이 배포되어야 한다. 되돌리기는 route마다 `era: legacy`다. 이 PR에서 확인하지 않은 것: 실제 client와 proxy의 modern 동작, S2 이후의 모든 코드 경로, 옛 서버가 `2026-07-28` start를 422로 거절한다는 것의 실행(코드 읽기로만 확인했다. 근거는 README N4b 10).
+순서: S2, S3(서버가 먼저), S4a, S4와 S5, S6, S7, S8, S9. S2는 S3 전에 병합할 수 있지만 어떤 proxy도 `2026-07-28`을 내기 전에 S3이 배포되어야 한다. 되돌리기는 route마다 `era: legacy`다. 이 PR에서 확인하지 않은 것: 실제 client와 proxy의 modern 동작, S2 이후의 모든 코드 경로, 옛 서버가 `2026-07-28` start를 422로 거절한다는 것의 실행(코드 읽기로만 확인했다. 근거는 README N4b 10).
 
 ## 2026-12-08 MCP 2026-07-28 값과 route `era` 필드 (`feat/proxy-mcp-2026-07-28-vocabulary`, S2·S3)
 
@@ -46,6 +47,17 @@
 - 시험: `era` 없음·`legacy`·`modern`·`dual`·알 수 없는 값, 고정 hash 유지, 서버 PUT의 `modern`·`dual` 거절과 `legacy`·생략 허용, proxy의 `validation_failed`, SV-4의 같은 값 수락과 불일치 거절(양방향), 원장 저장과 조회, route에 `era`가 없을 때 modern 요청이 여전히 빈 400. 변형 시험: SV-4 arm이 옛 값과 비교, `legacy`를 직렬화, 보호 장치 제거. 셋 모두 시험이 실패한다.
 - 배포 순서: 서버 먼저, 그 다음 proxy, 마지막에 route의 `era`(S4 이후). 이 PR은 `era`를 `legacy`만 받으므로 순서와 상관없이 안전하다.
 - 하지 않은 것: 옛 서버가 `2026-07-28` start를 422로 거절하는 것과 proxy 쪽 격리 동작의 시험(S3 항목, 코드 읽기로만 확인한 상태 그대로), capabilities 토큰 `era_v1`(소유자 결정 대기), 실제 client와 proxy의 modern 동작.
+
+## 2026-12-09 서버 쪽 route `era` 보호 (`feat/proxy-era-server-guard`, S4a)
+
+서버만 바꿨다. **어떤 proxy도 `era_v1`을 보내지 않고, 모든 route는 여전히 `legacy`이며, modern 요청은 인증 뒤 빈 HTTP 400(B1)이다.** 소유자가 2026-12-09 열린 항목 1과 2를 승인했다([decisions.md](decisions.md)).
+
+- 토큰: `Capability::EraV1`(`era_v1`). status schema, `check_schema.py`, 계약 시험이 두 토큰 집합을 다룬다. proxy는 `["policy_v1"]`만 보낸다.
+- 보호 장치 분리: S2·S3의 검사 한 곳(`validate_route_fields`)에서 `era` 검사를 지웠다. 문서 파서는 세 값을 모두 받는다(서버가 저장한 config를 다시 읽으려면 필요하다). proxy 적용 경로(`config_sync.rs`의 `on_config`)가 파싱 뒤에 `legacy` 아닌 `era`를 `validation_failed`로 거절하고 이전 config를 둔다. 서버 PUT은 본문, retired, 보존 검사 뒤 revision 검사 앞에서 `era_v1`을 확인하고 `refuse`를 거쳐 409 `invalid_state`로 답한다(저장 없음, 기록에 `era` 없음).
+- 감사: 받아들인 `proxy.config_put` 기록에 `era` 객체(`legacy` 아닌 route만, route ID에서 `modern` 또는 `dual`로). 모든 route가 `legacy`이면 키가 없다. 이 필드가 든 줄은 필드를 모르는 옛 서버의 감사 기록 열기를 깨뜨린다(`policy`, `allow_private_destination`과 같다). `audit.rs`의 시험이 필드를 뺀 기록의 해시가 서명된 해시와 다름을 확인하고, 옛 `MgmtAudit::open`의 실행은 코드 읽기(`verify_chain_from`)로만 확인했다.
+- 시험: 서버 PUT의 `modern`·`dual` 409(상태 없음, 필드 없음, `policy_v1`만, 오래된 status, 내려간 status), `era_v1`이 있을 때 수락과 `era` 객체와 재시작 뒤 읽기, `era_v1`과 `policy_v1`이 서로를 주지 않음, 모두 `legacy`이면 기록 모양이 그대로, 닫힌 enum은 `era_v1`과 상관없이 422, proxy 적용의 `validation_failed`, 실제 proxy와 실제 서버의 e2e(proxy가 `policy_v1`만 보고하고 `modern` PUT은 409, 저장된 config 그대로). 변형 시험: 보호 장치 제거, `legacy` route도 기록, proxy가 `modern`을 수락, proxy가 `era_v1`을 보고, 보호 장치가 `policy_v1`을 확인. 다섯 모두 시험이 실패한다.
+- 배포 순서: 서버 먼저. 이 PR의 서버는 `era_v1`을 보고하는 proxy가 없어서 `legacy` 아닌 `era`를 저장하지 못한다.
+- 하지 않은 것: proxy의 modern 동작과 `era_v1` 보고(S4, Cursor 조사 뒤), 옛 서버의 감사 열기 실행, 실제 client 증명.
 
 ## 2026-12-02 P2 슬라이스 1 안내 문서와 e2e (`feat/proxy-p2-guide-e2e`, S6)
 

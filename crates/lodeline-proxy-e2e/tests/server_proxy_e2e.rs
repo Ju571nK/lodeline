@@ -826,7 +826,7 @@ async fn the_server_refuses_a_modern_route_for_a_proxy_of_this_build() {
             )
             .await;
         assert_eq!(st, 409, "{era}: {body}");
-        assert_eq!(body["code"], "invalid_state", "{era}");
+        assert_eq!(body["error"]["code"], "invalid_state", "{era}");
     }
     let after = ctx.store.config(PROXY_ID).unwrap();
     assert_eq!(after.config.revision, stored.config.revision);

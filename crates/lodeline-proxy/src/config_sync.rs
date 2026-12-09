@@ -399,6 +399,11 @@ impl ConfigSync {
         if cfg.proxy_id.as_str() != self.proxy_id {
             return self.keep(LastUpdateError::ValidationFailed);
         }
+        // This build serves only `legacy` routes, and it does not report `era_v1`.
+        // The document parser accepts the other values for the server's sake.
+        if cfg.routes.iter().any(|r| !r.era.is_legacy()) {
+            return self.keep(LastUpdateError::ValidationFailed);
+        }
         self.observed_revision = Some(cfg.revision.get());
         let revision = cfg.revision.get();
         let hash = cfg.config_hash().as_str().to_string();
@@ -1067,8 +1072,8 @@ mod tests {
     }
 
     /// Until a later release acts on `era`, a route that asks for anything but
-    /// `legacy` is an invalid config: it is refused whole and the last good table
-    /// stays, so a route can never look modern while it still answers B1.
+    /// `legacy` is refused whole and the last good table stays, so a route can
+    /// never look modern while it still answers B1.
     #[test]
     fn a_route_era_other_than_legacy_is_refused_and_keeps_the_previous_table() {
         let f = fx();
