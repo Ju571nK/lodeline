@@ -794,6 +794,52 @@ async fn proxy_serves_the_last_config_while_the_server_is_down_and_recovers() {
     srv.down().await;
 }
 
+/// A proxy of this build does not report `era_v1`, so the server refuses a
+/// config with a `modern` or `dual` route for it and keeps the stored one.
+#[tokio::test]
+async fn the_server_refuses_a_modern_route_for_a_proxy_of_this_build() {
+    let Some(pki) = pki("e2e") else { return };
+    let srv = Server::start(&pki).await;
+    let up = upstream().await;
+    let proxy_cert = enroll(&srv, &pki, up.port).await;
+    let px = start_proxy(&pki, srv.port, up.port, &proxy_cert);
+    let ctx = srv.ctx();
+    eventually("the server holds the proxy's capabilities", || async {
+        ctx.store
+            .entry(PROXY_ID)
+            .is_some_and(|e| !e.capabilities.is_empty())
+    })
+    .await;
+    let caps = ctx.store.entry(PROXY_ID).unwrap().capabilities;
+    assert_eq!(caps, vec![lodeline_proxy_api::Capability::PolicyV1]);
+    let stored = ctx.store.config(PROXY_ID).unwrap();
+
+    for era in ["modern", "dual"] {
+        let mut s = spec(up.port, &[("alice", TOK_A)], 65536);
+        s["routes"][0]["era"] = era.into();
+        let (st, body) = srv
+            .mgmt(
+                "PUT",
+                &cfg_path(),
+                T_CFG,
+                Some(serde_json::json!({"expected_revision": 1, "config": s})),
+            )
+            .await;
+        assert_eq!(st, 409, "{era}: {body}");
+        assert_eq!(body["error"]["code"], "invalid_state", "{era}");
+    }
+    let after = ctx.store.config(PROXY_ID).unwrap();
+    assert_eq!(after.config.revision, stored.config.revision);
+    assert_eq!(after.config_hash, stored.config_hash);
+    assert_eq!(
+        px.call(TOK_A).await,
+        200,
+        "the proxy keeps serving revision 1"
+    );
+
+    px.shutdown().await;
+}
+
 /// The server comes back from a backup that holds revision 1 while the proxy
 /// applied revision 2 and restarts. The proxy reads revision 2 from its
 /// persisted applied state, refuses the older one with `stale_revision`, serves

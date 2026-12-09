@@ -373,6 +373,8 @@ pub enum GapReport {
 pub enum Capability {
     /// Reads per-route `policy` rules from the config document.
     PolicyV1,
+    /// Reads a route `era` other than `legacy` from the config document.
+    EraV1,
 }
 
 /// Longest `capabilities` list a report may carry.

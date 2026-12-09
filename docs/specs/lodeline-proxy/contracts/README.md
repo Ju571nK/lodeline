@@ -252,7 +252,7 @@ HTTP 400과 빈 body, upstream 호출 0회, 감사는 `protocol_error`/`not_sent
 
 ## MCP 2026-07-28 (slices S2 to S7)
 
-Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). Slices S2 and S3 are implemented (the value, the route field `era` and the guard that accepts only `legacy`); S4 to S7 are planned and not implemented. Every route stays `legacy` until its operator sets `era`, and nothing modern ships to users before the real-client proof (S8). Where each topic lives:
+Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). Slices S2, S3 and S4a are implemented (the value, the route field `era`, the `era_v1` server guard and the audit object; a proxy still refuses any `era` but `legacy`); S4 to S7 are planned and not implemented. Every route stays `legacy` until its operator sets `era`, and nothing modern ships to users before the real-client proof (S8). Where each topic lives:
 
 - Route `era` (`legacy`, `modern`, `dual`), `dual` selection by request shape, rollback, upgrade order: [control-plane.md 6.1b](control-plane.md) (S2 field, S4 behavior).
 - No session table, ignored `Mcp-Session-Id` and `Last-Event-ID`, GET and DELETE answers, SSE response headers: [control-plane.md 5.3a](control-plane.md) (S4, S7).

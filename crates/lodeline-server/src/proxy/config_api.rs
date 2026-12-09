@@ -145,6 +145,13 @@ pub fn put_config(ctx: &ProxyContext, req: &MgmtRequest, path_id: &str, body: &[
     if carries_rules && !cur.capabilities.contains(&Capability::PolicyV1) {
         return refuse(&actor, id, ErrorCode::InvalidState, st, Some(cur_rev));
     }
+    // The same rule for a route `era` other than `legacy`: a proxy that does not
+    // report `era_v1` would refuse the document and stay on its old config.
+    if cfg.routes.iter().any(|r| !r.era.is_legacy())
+        && !cur.capabilities.contains(&Capability::EraV1)
+    {
+        return refuse(&actor, id, ErrorCode::InvalidState, st, Some(cur_rev));
+    }
     if expected != cur_rev {
         return refuse(&actor, id, ErrorCode::RevisionConflict, st, Some(cur_rev));
     }
@@ -179,6 +186,18 @@ pub fn put_config(ctx: &ProxyContext, req: &MgmtRequest, path_id: &str, body: &[
                     })
                     .collect(),
             ))
+        })
+        .collect();
+    ok.era = cfg
+        .routes
+        .iter()
+        .filter(|r| !r.era.is_legacy())
+        .map(|r| {
+            let era = match serde_json::to_value(r.era) {
+                Ok(serde_json::Value::String(s)) => s,
+                _ => String::new(),
+            };
+            (r.route_id.as_str().to_owned(), era)
         })
         .collect();
     // Audit BEFORE the effect.

@@ -705,17 +705,17 @@ async fn private_destination_opt_in_is_stored_served_and_audited() {
 }
 
 #[tokio::test]
-async fn route_era_other_than_legacy_is_refused_until_the_proxy_acts_on_it() {
+async fn route_era_outside_the_closed_set_is_a_422_whatever_the_proxy_reports() {
     let fx = Fx::new().await;
-    proxy(&fx, "pxa").await;
+    let px = proxy(&fx, "pxa").await;
+    report_era_v1(&fx, &px).await;
     for era in [
-        serde_json::json!("modern"),
-        serde_json::json!("dual"),
         serde_json::json!("both"),
+        serde_json::json!("MODERN"),
         serde_json::json!(null),
+        serde_json::json!(1),
     ] {
-        let mut body = spec("pxa", "tok-a");
-        body["routes"][0]["era"] = era.clone();
+        let body = with_era(spec("pxa", "tok-a"), &[("r1", era.clone())]);
         let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
         assert_eq!(
             (r.status, r.code().as_str()),
@@ -724,6 +724,220 @@ async fn route_era_other_than_legacy_is_refused_until_the_proxy_acts_on_it() {
         );
         assert!(fx.ctx.store.config("pxa").is_none(), "{era}");
     }
+}
+
+fn with_era(mut body: serde_json::Value, eras: &[(&str, serde_json::Value)]) -> serde_json::Value {
+    let first = body["routes"][0].clone();
+    let mut routes = Vec::new();
+    for (id, era) in eras {
+        let mut r = first.clone();
+        r["route_id"] = (*id).into();
+        r["upstream_id"] = format!("up-{id}").into();
+        r["era"] = era.clone();
+        routes.push(r);
+    }
+    body["routes"] = serde_json::Value::Array(routes);
+    body
+}
+
+/// A proxy that can read a route `era` other than `legacy`.
+async fn report_era_v1(fx: &Fx, px: &Px) {
+    let r = report_caps(fx, px, 1, Some(serde_json::json!(["era_v1"]))).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+}
+
+async fn assert_refused_for_era(fx: &Fx, body: &serde_json::Value, what: &str) {
+    let before = config_puts(fx).len();
+    let r = put(fx, "pxa", Some(T_CFG), &put_body(0, body)).await;
+    assert_eq!(
+        (r.status, r.code().as_str()),
+        (409, "invalid_state"),
+        "{what}: {}",
+        String::from_utf8_lossy(&r.body)
+    );
+    assert!(fx.ctx.store.config("pxa").is_none(), "{what}: stored");
+    let puts = config_puts(fx);
+    assert_eq!(puts.len(), before + 1, "{what}: one audit record");
+    let last = puts.last().unwrap();
+    assert_eq!(last["result"], "invalid_state", "{what}");
+    assert_eq!(last["http_status"], 409, "{what}");
+    assert!(
+        last.get("era").is_none(),
+        "{what}: refused PUT records no era"
+    );
+    assert!(last.get("to_revision").is_none(), "{what}");
+}
+
+#[tokio::test]
+async fn a_put_with_a_non_legacy_era_is_refused_without_era_v1() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    for era in ["modern", "dual"] {
+        let body = with_era(spec("pxa", "tok-a"), &[("r1", era.into())]);
+        assert_refused_for_era(&fx, &body, &format!("{era}, no status at all")).await;
+    }
+    let body = with_era(spec("pxa", "tok-a"), &[("r1", "modern".into())]);
+    assert_eq!(report_caps(&fx, &px, 1, None).await.status, 200);
+    assert_refused_for_era(&fx, &body, "status without the field").await;
+    let r = report_caps(&fx, &px, 2, Some(serde_json::json!(["policy_v1"]))).await;
+    assert_eq!(r.status, 200);
+    assert_refused_for_era(&fx, &body, "policy_v1 does not grant era").await;
+}
+
+#[tokio::test]
+async fn one_non_legacy_route_among_legacy_ones_is_refused_without_era_v1() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    let body = with_era(
+        spec("pxa", "tok-a"),
+        &[("r1", "legacy".into()), ("r2", "dual".into())],
+    );
+    assert_refused_for_era(&fx, &body, "second route is dual").await;
+}
+
+#[tokio::test]
+async fn a_put_with_a_non_legacy_era_is_accepted_once_the_proxy_reports_era_v1() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    let body = with_era(
+        spec("pxa", "tok-a"),
+        &[
+            ("r1", "modern".into()),
+            ("r2", "dual".into()),
+            ("r3", "legacy".into()),
+            ("r4", serde_json::Value::String("legacy".into())),
+        ],
+    );
+    assert_refused_for_era(&fx, &body, "before the report").await;
+    report_era_v1(&fx, &px).await;
+    let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+
+    let stored = fx.ctx.store.config("pxa").unwrap();
+    let doc = serde_json::to_value(&stored.config).unwrap();
+    assert_eq!(doc["routes"][0]["era"], "modern");
+    assert_eq!(doc["routes"][1]["era"], "dual");
+    assert!(doc["routes"][2].get("era").is_none());
+    let served = get_cfg(&fx, &px, None).await;
+    assert_eq!(served.json()["routes"], doc["routes"]);
+
+    let puts = config_puts(&fx);
+    let ok = puts.last().unwrap();
+    assert_eq!(ok["result"], "ok");
+    assert_eq!(
+        ok["era"],
+        serde_json::json!({"r1": "modern", "r2": "dual"}),
+        "only the routes that are not legacy"
+    );
+
+    let reopened = ProxyContext::load(&Fx::config(fx.dir.path()))
+        .unwrap()
+        .unwrap();
+    let again = serde_json::to_value(&reopened.store.config("pxa").unwrap().config).unwrap();
+    assert_eq!(
+        again["routes"], doc["routes"],
+        "a stored era survives a restart"
+    );
+}
+
+#[tokio::test]
+async fn era_v1_does_not_grant_policy_rules() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    report_era_v1(&fx, &px).await;
+    assert_refused_for_capability(&fx, &one_rule_body(), "era_v1 only").await;
+}
+
+#[tokio::test]
+async fn an_all_legacy_put_records_no_era_and_needs_no_capability() {
+    let fx = Fx::new().await;
+    proxy(&fx, "pxa").await;
+    let mut body = spec("pxa", "tok-a");
+    body["routes"][0]["era"] = "legacy".into();
+    let r = put(&fx, "pxa", Some(T_CFG), &put_body(0, &body)).await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let puts = config_puts(&fx);
+    assert!(puts[0].get("era").is_none(), "{}", puts[0]);
+    let plain = Fx::new().await;
+    proxy(&plain, "pxa").await;
+    put(
+        &plain,
+        "pxa",
+        Some(T_CFG),
+        &put_body(0, &spec("pxa", "tok-a")),
+    )
+    .await;
+    let mut keys: Vec<_> = puts[0].as_object().unwrap().keys().cloned().collect();
+    let mut plain_keys: Vec<_> = config_puts(&plain)[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    keys.sort();
+    plain_keys.sort();
+    assert_eq!(
+        keys, plain_keys,
+        "same record shape as a config without era"
+    );
+}
+
+#[tokio::test]
+async fn a_stale_status_does_not_grant_era_v1() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    assert_eq!(report_caps(&fx, &px, 5, None).await.status, 200);
+    let r = report_caps(&fx, &px, 4, Some(serde_json::json!(["era_v1"]))).await;
+    assert_eq!(r.status, 200);
+    assert!(
+        !lodeline_proxy_api::parse_status_response(&r.body)
+            .unwrap()
+            .state_applied
+    );
+    let body = with_era(spec("pxa", "tok-a"), &[("r1", "modern".into())]);
+    assert_refused_for_era(&fx, &body, "stale status with the token").await;
+}
+
+#[tokio::test]
+async fn the_latest_applied_status_decides_era_and_a_downgrade_is_refused() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    report_era_v1(&fx, &px).await;
+    assert_eq!(report_caps(&fx, &px, 2, None).await.status, 200);
+    let body = with_era(spec("pxa", "tok-a"), &[("r1", "modern".into())]);
+    assert_refused_for_era(&fx, &body, "latest status dropped the token").await;
+}
+
+#[tokio::test]
+async fn both_capability_tokens_are_stored_and_survive_a_restart() {
+    let fx = Fx::new().await;
+    let px = proxy(&fx, "pxa").await;
+    let r = report_caps(
+        &fx,
+        &px,
+        1,
+        Some(serde_json::json!(["policy_v1", "era_v1"])),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let reopened =
+        lodeline_server::proxy::store::ProxyStore::open(&fx.p("proxy-state.json")).unwrap();
+    let file = serde_json::to_value(reopened.entry("pxa").unwrap()).unwrap();
+    assert_eq!(
+        file["capabilities"],
+        serde_json::json!(["policy_v1", "era_v1"])
+    );
+    let r = put(
+        &fx,
+        "pxa",
+        Some(T_CFG),
+        &put_body(0, &with_era(one_rule_body(), &[("r1", "modern".into())])),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let puts = config_puts(&fx);
+    assert_eq!(puts[0]["era"], serde_json::json!({"r1": "modern"}));
+    assert!(puts[0].get("policy").is_some());
 }
 
 #[tokio::test]

@@ -27,10 +27,11 @@
 //! A route omits `policy` (would-deny rules, [`crate::policy`]) when it has none.
 //! Routes omit `allow_private_destination` when false. Upgrade proxies before
 //! setting it true so they can parse the field.
-//! Routes omit `era` when it is `legacy`. Until a later release acts on it, the
-//! only accepted value is `legacy`: `modern` and `dual` are valid enum values
-//! that make the whole document invalid, so the server refuses the PUT and a
-//! proxy keeps its previous config. Upgrade the server first.
+//! Routes omit `era` when it is `legacy`. `modern` and `dual` are valid values
+//! of the document. Until a later release acts on them, a proxy refuses a
+//! fetched document that names either and keeps its previous config, and the
+//! server refuses a PUT that names either unless the proxy reports
+//! [`crate::Capability::EraV1`]. Upgrade the server first.
 //!
 //! # `config_hash`
 //!
@@ -134,9 +135,10 @@ pub enum UpstreamProtocol {
 }
 
 /// Route era (control-plane 6.1b). `legacy` is the default and is never
-/// serialized. Until a later release makes the proxy act on `modern` and
-/// `dual`, a route that names either is an invalid config (see
-/// [`validate_route_fields`]).
+/// serialized. The document parser accepts all three values. Until a later
+/// release makes the proxy act on `modern` and `dual`, the proxy refuses a
+/// document that names either, and the server refuses a PUT that does unless
+/// the proxy reports `era_v1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Era {
@@ -147,7 +149,7 @@ pub enum Era {
 }
 
 impl Era {
-    fn is_legacy(&self) -> bool {
+    pub fn is_legacy(&self) -> bool {
         *self == Era::Legacy
     }
 }
@@ -342,19 +344,11 @@ wire_struct! {
 fn validate_route_fields(
     upstream_url: &str,
     allow_private_destination: bool,
-    era: Era,
     limits: Option<&ConfigLimits>,
     policy: Option<&RoutePolicy>,
 ) -> Result<(), ValidationError> {
     parse_upstream_url_with_policy(upstream_url, allow_private_destination)
         .map_err(ValidationError::new)?;
-    // The server refuses the PUT and the proxy refuses the fetched document
-    // through this one check, so no stored config can name an era today's
-    // proxies would not apply. The slice that serves `modern` and `dual`
-    // deletes it.
-    if !era.is_legacy() {
-        return Err(ValidationError::new("route era must be legacy"));
-    }
     if let Some(l) = limits {
         l.validate()?;
     }
@@ -369,7 +363,6 @@ impl Validate for RouteSpec {
         validate_route_fields(
             &self.upstream_url,
             self.allow_private_destination,
-            self.era,
             self.limits.as_ref(),
             self.policy.as_ref(),
         )
@@ -381,7 +374,6 @@ impl Validate for ConfigRoute {
         validate_route_fields(
             &self.upstream_url,
             self.allow_private_destination,
-            self.era,
             self.limits.as_ref(),
             self.policy.as_ref(),
         )
@@ -1659,14 +1651,20 @@ mod tests {
     }
 
     #[test]
-    fn era_other_than_legacy_is_an_invalid_config_until_the_proxy_acts_on_it() {
+    fn era_modern_and_dual_are_valid_documents_and_round_trip() {
         for era in ["modern", "dual"] {
             let mut sp = spec();
             sp["routes"][0]["era"] = json!(era);
-            rejects(sp);
+            let put_cfg = parse_config_put(&put(sp.clone())).unwrap();
+            assert_eq!(
+                serde_json::to_value(&put_cfg.config).unwrap()["routes"][0]["era"],
+                era
+            );
             let mut f = full();
             f["routes"][0]["era"] = json!(era);
-            assert!(parse_config(&bytes(&f)).is_err(), "{era}");
+            let cfg = parse_config(&bytes(&f)).unwrap();
+            assert_eq!(serde_json::to_value(&cfg).unwrap(), f, "{era}");
+            assert_ne!(cfg.config_hash().as_str(), GOLDEN_FULL_HASH, "{era}");
         }
     }
 
