@@ -78,6 +78,10 @@ pub struct MgmtAuditRecord {
     /// enforcement in config order. Never the `match` contents (W6).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub policy: BTreeMap<String, Vec<AuditPolicyRule>>,
+    /// Accepted config PUT: each route whose `era` is not `legacy`, with that era
+    /// (`modern` or `dual`). Absent when every route is `legacy`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub era: BTreeMap<String, String>,
     /// The fingerprint a registration or promotion is about (public data).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject_fingerprint: Option<String>,
@@ -138,6 +142,7 @@ pub struct AuditEntry {
     pub config_hash: Option<String>,
     pub allow_private_destination: BTreeMap<String, bool>,
     pub policy: BTreeMap<String, Vec<AuditPolicyRule>>,
+    pub era: BTreeMap<String, String>,
     pub subject_fingerprint: Option<String>,
     pub replaced_fingerprint: Option<String>,
     pub metadata_ref: Option<String>,
@@ -397,6 +402,7 @@ impl MgmtAudit {
             config_hash: e.config_hash,
             allow_private_destination: e.allow_private_destination,
             policy: e.policy,
+            era: e.era,
             subject_fingerprint: e.subject_fingerprint,
             replaced_fingerprint: e.replaced_fingerprint,
             metadata_ref: e.metadata_ref,
@@ -516,6 +522,42 @@ mod tests {
 
     fn open(d: &Path) -> Result<MgmtAudit> {
         MgmtAudit::open(d, AuditKey::load_or_create(d).unwrap())
+    }
+
+    #[test]
+    fn a_record_without_the_era_field_no_longer_matches_its_hash() {
+        let d = tempfile::tempdir().unwrap();
+        let a = open(d.path()).unwrap();
+        let mut e = entry("proxy.config_put");
+        e.era = BTreeMap::from([("r1".to_string(), "modern".to_string())]);
+        let signed = a.append(e).unwrap();
+        let line = std::fs::read_to_string(d.path().join(AUDIT_FILE)).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(v["era"], serde_json::json!({"r1": "modern"}));
+
+        // A server that predates the field reads the line into a record that has
+        // no `era` (the record type does not deny unknown fields) and checks the
+        // hash over what it re-serializes.
+        v["unknown_future_field"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<SignedMgmtRecord>(v.clone()).is_ok());
+        v.as_object_mut().unwrap().remove("unknown_future_field");
+        v.as_object_mut().unwrap().remove("era");
+        let older: SignedMgmtRecord = serde_json::from_value(v).unwrap();
+        let canon = to_canonical_bytes(&older.record).unwrap();
+        assert_ne!(
+            blake3::hash(&canon).to_hex().to_string(),
+            signed.hash,
+            "an older server would fail its chain check on this line"
+        );
+    }
+
+    #[test]
+    fn an_empty_era_is_not_serialized() {
+        let d = tempfile::tempdir().unwrap();
+        let a = open(d.path()).unwrap();
+        a.append(entry("proxy.config_put")).unwrap();
+        let line = std::fs::read_to_string(d.path().join(AUDIT_FILE)).unwrap();
+        assert!(!line.contains("\"era\""));
     }
 
     #[test]

@@ -1659,14 +1659,20 @@ mod tests {
     }
 
     #[test]
-    fn era_other_than_legacy_is_an_invalid_config_until_the_proxy_acts_on_it() {
+    fn era_modern_and_dual_are_valid_documents_and_round_trip() {
         for era in ["modern", "dual"] {
             let mut sp = spec();
             sp["routes"][0]["era"] = json!(era);
-            rejects(sp);
+            let put_cfg = parse_config_put(&put(sp.clone())).unwrap();
+            assert_eq!(
+                serde_json::to_value(&put_cfg.config).unwrap()["routes"][0]["era"],
+                era
+            );
             let mut f = full();
             f["routes"][0]["era"] = json!(era);
-            assert!(parse_config(&bytes(&f)).is_err(), "{era}");
+            let cfg = parse_config(&bytes(&f)).unwrap();
+            assert_eq!(serde_json::to_value(&cfg).unwrap(), f, "{era}");
+            assert_ne!(cfg.config_hash().as_str(), GOLDEN_FULL_HASH, "{era}");
         }
     }
 

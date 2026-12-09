@@ -996,6 +996,8 @@ w_pos.append(("status minimal config none", stat, status(config={
     "expires_at": None})))
 w_pos.append(("status", stat, status()))
 w_pos.append(("status capabilities policy_v1", stat, status(capabilities=["policy_v1"])))
+w_pos.append(("status capabilities era_v1", stat, status(capabilities=["era_v1"])))
+w_pos.append(("status capabilities both", stat, status(capabilities=["policy_v1", "era_v1"])))
 w_pos.append(("status capabilities empty", stat, status(capabilities=[])))
 HASH = hashlib.sha256(b"fixture-config").hexdigest()
 for state_ in ("none", "valid", "expired", "disabled"):
@@ -1112,6 +1114,9 @@ for label, doc in [
                                          "reason": "canary-secret"}])),
     ("capabilities unknown token", status(capabilities=["policy_v2"])),
     ("capabilities duplicate", status(capabilities=["policy_v1", "policy_v1"])),
+    ("capabilities era duplicate", status(capabilities=["era_v1", "era_v1"])),
+    ("capabilities era unknown version", status(capabilities=["era_v2"])),
+    ("capabilities era uppercase", status(capabilities=["ERA_V1"])),
     ("capabilities 17 items", status(capabilities=["policy_v1"] * 17)),
     ("capabilities null", status(capabilities=None)),
     ("capabilities bare string", status(capabilities="policy_v1")),

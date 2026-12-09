@@ -912,6 +912,12 @@ fn status_capabilities_are_optional_closed_and_unique() {
     assert!(status().get("capabilities").is_none());
     status_ok(&status());
     status_ok(&set(status(), &["capabilities"], json!(["policy_v1"])));
+    status_ok(&set(status(), &["capabilities"], json!(["era_v1"])));
+    status_ok(&set(
+        status(),
+        &["capabilities"],
+        json!(["policy_v1", "era_v1"]),
+    ));
     status_ok(&set(status(), &["capabilities"], json!([])));
     let long: Vec<Value> = (0..17).map(|i| json!(format!("cap_{i}"))).collect();
     for (label, v) in [
@@ -923,6 +929,9 @@ fn status_capabilities_are_optional_closed_and_unique() {
         ("bare string", json!("policy_v1")),
         ("object", json!({"policy_v1": true})),
         ("uppercase", json!(["POLICY_V1"])),
+        ("uppercase era", json!(["ERA_V1"])),
+        ("era duplicate", json!(["era_v1", "era_v1"])),
+        ("era version two", json!(["era_v2"])),
         ("integer item", json!([1])),
     ] {
         status_bad(label, set(status(), &["capabilities"], v));
