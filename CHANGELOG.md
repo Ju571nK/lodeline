@@ -9,8 +9,9 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Added
 
-- The proxy event and registry value `protocol_version` `2026-07-28` and the optional route field `era` (`legacy`, `modern`, `dual`) exist, but nothing behaves modern: no proxy emits the value, and a proxy refuses a config that has `era` `modern` or `dual` and keeps its previous config. Upgrade the server first, then the proxies.
-- A config PUT with a route `era` of `modern` or `dual` is refused with 409 `invalid_state` unless the proxy's latest applied status lists the new capability token `era_v1`, and no proxy reports it yet, so such a config cannot be stored. An accepted PUT adds an `era` object to its signed `proxy.config_put` audit record only when a route is not `legacy`. A server that predates this object cannot open an audit file that holds such a record.
+- The proxy event and registry value `protocol_version` `2026-07-28` and the optional route field `era` (`legacy`, `modern`, `dual`) exist. Upgrade the server first, then the proxies, then set `era`.
+- A config PUT with a route `era` of `modern` or `dual` is refused with 409 `invalid_state` unless the proxy's latest applied status lists the new capability token `era_v1`, which this proxy now reports. An accepted PUT adds an `era` object to its signed `proxy.config_put` audit record only when a route is not `legacy`. A server that predates this object cannot open an audit file that holds such a record.
+- A route `era` of `modern` or `dual` now takes effect in the proxy. A `modern` route serves MCP 2026-07-28 requests statelessly, without a session, after it checks `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` against the body. A `dual` route serves 2025-11-25 sessions and 2026-07-28 requests side by side. A `legacy` route behaves as before. No client is proven against a modern route yet, so leave `era` unset in production. Upgrade the server, then the proxies, then set `era` one route at a time, and set it back to `legacy` before a downgrade.
 
 ## [0.25.1] - 2026-12-08
 

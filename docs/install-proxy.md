@@ -633,8 +633,9 @@ back the proxy fetches a fresh config and forwarding resumes by itself.
 Read this before you rely on a record.
 
 **Protocol versions**
-- Only protocol revision 2025-11-25 is relayed. A request for 2026-07-28 gets an
-  empty 400.
+- A route relays protocol revision 2025-11-25 and answers a request for 2026-07-28
+  with an empty 400, unless the operator sets the route's `era` to `modern` or
+  `dual`. No client is proven against such a route yet, so leave `era` unset.
 - A client that offers 2025-06-18 works only when the upstream answers
   2025-11-25. An upstream that answers 2025-06-18 gets the session refused: the
   client sees a JSON-RPC error `-32603`, and the proxy ends the upstream session.
@@ -896,7 +897,7 @@ By the status the client sees:
 | Client sees | Meaning and what to do |
 |---|---|
 | 401, `WWW-Authenticate: Bearer` | wrong, missing or foreign token; unknown route, or one a later config revision removed (the same answer on purpose); config not loaded or expired. Run `health`. |
-| 400, empty body | protocol rule: no or wrong `MCP-Protocol-Version` after `initialize`, a 2026-07-28 request, a bad session header (section 10) |
+| 400, empty body | protocol rule: no or wrong `MCP-Protocol-Version` after `initialize`, a 2026-07-28 request on a route without `era`, a bad session header (section 10) |
 | 403 `forbidden` | a browser `Origin` that is not in `allowed_origins`, or a `Host` header the loopback listener does not accept |
 | 404 `not_found` | a path that is not `/mcp/{route_id}` |
 | 404, empty body | a session the caller may not use, or one that ended |

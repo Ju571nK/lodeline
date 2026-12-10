@@ -252,7 +252,7 @@ HTTP 400과 빈 body, upstream 호출 0회, 감사는 `protocol_error`/`not_sent
 
 ## MCP 2026-07-28 (slices S2 to S7)
 
-Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). Slices S2, S3 and S4a are implemented (the value, the route field `era`, the `era_v1` server guard and the audit object; a proxy still refuses any `era` but `legacy`); S4 to S7 are planned and not implemented. Every route stays `legacy` until its operator sets `era`, and nothing modern ships to users before the real-client proof (S8). Where each topic lives:
+Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). Slices S2, S3, S4a and S4 are implemented (the value, the route field `era`, the `era_v1` server guard and audit object, and the proxy's modern request path of items 1 to 5 and 7); S5 to S7 are planned and not implemented. Every route stays `legacy` until its operator sets `era`, and nothing modern ships to users before the real-client proof (S8). Where each topic lives:
 
 - Route `era` (`legacy`, `modern`, `dual`), `dual` selection by request shape, rollback, upgrade order: [control-plane.md 6.1b](control-plane.md) (S2 field, S4 behavior).
 - No session table, ignored `Mcp-Session-Id` and `Last-Event-ID`, GET and DELETE answers, SSE response headers: [control-plane.md 5.3a](control-plane.md) (S4, S7).
@@ -321,7 +321,7 @@ missing, malformed, extension, or otherwise unlisted values become literal
 `unknown`, including on rejected calls. Do not echo, truncate, hash or attach
 an unknown original value in another event field or validation error.
 
-`protocol_version` is exactly `2025-11-25`, `2026-07-28` or `unknown` (`2026-07-28` joined the enum in slice S2, see "Modern-era routes (N4b)"; no proxy emits it before slice S4). Emit the revision only
+`protocol_version` is exactly `2025-11-25`, `2026-07-28` or `unknown` (`2026-07-28` joined the enum in slice S2, see "Modern-era routes (N4b)"; a proxy emits it for a call on the modern path of a `modern` or `dual` route, slice S4). Emit the revision only
 from validated negotiated protocol context mapped to this audit vocabulary;
 otherwise emit literal `unknown`. An `initialize` start is always `unknown`
 (schema-enforced): the revision is negotiated only in the response. Never copy a proposed revision or an HTTP
@@ -522,7 +522,7 @@ the closure of any D item.
 P1 supports protocol revision `2025-11-25` only (D-01 direction from T-01; D-01
 is not closed by this). `protocol_version` remains a closed enum. A new revision
 is added as a new constant after its own review and is never matched by a pattern.
-The planned second constant, `2026-07-28`, and its per-route opt-in are specified in "Modern-era routes (N4b)" below (decided 2026-12-08, not implemented).
+The second constant, `2026-07-28`, and its per-route opt-in are specified in "Modern-era routes (N4b)" below (decided 2026-12-08, built in slice S4 for items 1 to 5 and 7).
 
 - **Task augmentation in P1 (N10).** Supported routes never declare `tasks` (route-level
   refusal below). The 2025-11-25 tasks rule (Task Support and Handling 1) says a receiver
@@ -570,7 +570,7 @@ The planned second constant, `2026-07-28`, and its per-route opt-in are specifie
     bytes and refused them for being unreadable within its bound. It is not the version
     reason either, because the answer's version is not known.
 - **Intercepted modern requests (D-01 B1, decisions.md "D-01 후속 결정", correction 4).**
-  Amended 2026-12-08: this rule applies to every `legacy` route (forever) and to every route until slice S4 ships. A `modern` or `dual` route serves these requests by "Modern-era routes (N4b)".
+  Amended 2026-12-08: this rule applies to every `legacy` route (forever). A `modern` or `dual` route serves these requests by "Modern-era routes (N4b)" (slice S4).
   Authentication is checked first. An unauthenticated request gets 401 and no B1
   handling. An authenticated request counts as modern-era if any of these holds:
   method `server/discover`; request `_meta` contains `io.modelcontextprotocol/protocolVersion`;
@@ -584,7 +584,7 @@ The planned second constant, `2026-07-28`, and its per-route opt-in are specifie
   - The raw method, `_meta` value and header value are echoed nowhere.
 - **Client-visible errors for pre-dispatch refusals (m4).** These are standard
   JSON-RPC 2.0 codes from the legacy era. The modern-era codes `-32020`/`-32022`
-  are never used on a `legacy` route (and on any route until slice S4). Each error has a fixed `message`, no `data`, and echoes nothing
+  are never used on a `legacy` route. Each error has a fixed `message`, no `data`, and echoes nothing
   from the request apart from the JSON-RPC `id`.
 
   | Refusal | `code` | `message` | Why |
@@ -603,9 +603,9 @@ The planned second constant, `2026-07-28`, and its per-route opt-in are specifie
   This follows the documented 2025-11-25 cancellation semantics. Real-client behaviour
   is unverified, except that T-01 measured Claude Code sending `notifications/cancelled`.
 
-### Modern-era routes (N4b: MCP revision 2026-07-28, planned, slices S4 to S7)
+### Modern-era routes (N4b: MCP revision 2026-07-28, slice S4 implemented, S5 to S7 planned)
 
-Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). **Only item 10 (S2, S3) is implemented here; the rest of this subsection is not.** Every route is `legacy` today, and the rules above (B1 empty 400 for every modern marker, `-32022`, `-32020` and `-32601`-with-404 never sent) stay in force on a `legacy` route forever and on every route until slice S4 ships. Nothing modern ships to users before the real-client proof (slice S8). The route field `era` and the `dual` selection rule are in [control-plane.md 6.1b](control-plane.md); the header and session rows are in [control-plane.md 5.3a](control-plane.md).
+Decided 2026-12-08 ([decisions.md](../decisions.md) "MCP 2026-07-28 소유자 결정 (2026-12-08)"). **Items 1 to 5, 7 and 10 (slices S2, S3 and S4) are implemented here; items 6, 8 and 9 (S6, S7) and the policy part of item 2 (S5) are not.** A route is `legacy` until its operator sets `era`, and the rules above (B1 empty 400 for every modern marker, `-32022`, `-32020` and `-32601`-with-404 never sent) stay in force on a `legacy` route forever. Nothing modern ships to users before the real-client proof (slice S8). The route field `era` and the `dual` selection rule are in [control-plane.md 6.1b](control-plane.md); the header and session rows are in [control-plane.md 5.3a](control-plane.md).
 
 Spec source, read on 2026-12-08: the 2026-07-28 changelog, Streamable HTTP, versioning, cancellation and schema pages under `https://modelcontextprotocol.io/specification/2026-07-28/`. A sentence they do not state is marked `[inferred]`. The proxy stays relay-first (D-01): it parses a copy, forwards the request bytes untouched, and writes only the refusals listed in item 4.
 
@@ -613,13 +613,13 @@ Spec source, read on 2026-12-08: the 2026-07-28 changelog, Streamable HTTP, vers
 
 | Item | Where | Slice |
 |---|---|---|
-| Route `era`, `dual` selection, rollback, upgrade order | control-plane.md 6.1b | S2 (field, implemented), S4 (behavior) |
-| No session table, session id and `Last-Event-ID` ignored, GET and DELETE answers | control-plane.md 5.3a | S4 |
-| Check order, header checks, Base64 sentinel (items 2 and 3) | this subsection | S4, S5 |
-| Error bodies, `-32020`, `-32022`, `-32601` (item 4) | this subsection | S4 |
-| `server/discover` and `cacheScope` (item 5) | this subsection | S4 |
+| Route `era`, `dual` selection, rollback, upgrade order | control-plane.md 6.1b | S2 (field), S4 (behavior), both implemented |
+| No session table, session id and `Last-Event-ID` ignored, GET and DELETE answers | control-plane.md 5.3a | S4 (implemented) |
+| Check order, header checks, Base64 sentinel (items 2 and 3) | this subsection | S4 (implemented), S5 (`would_deny` over confirmed names) |
+| Error bodies, `-32020`, `-32022`, `-32601` (item 4) | this subsection | S4 (implemented) |
+| `server/discover` and `cacheScope` (item 5) | this subsection | S4 (implemented) |
 | Disconnect while a call is in flight (item 6) | this subsection | S7 |
-| `subscriptions/listen` and `tasks/*` refusals (item 7) | this subsection | S4 |
+| `subscriptions/listen` and `tasks/*` refusals (item 7) | this subsection | S4 (implemented) |
 | MRTR records (item 8) | this subsection | S7 |
 | SSE response headers (control-plane.md 5.3a) | control-plane.md | S7 |
 | Route health on a modern route (item 9) | this subsection | S6 |
@@ -649,7 +649,7 @@ Why the header checks come after authentication, `Origin` and admission and befo
 **3. Header checks and the Base64 sentinel.**
 
 - **One value.** A header that appears twice, or whose value is not ASCII, fails its check. The values compared are the trimmed field values. Header names compare case-insensitively and values byte for byte, as the spec requires.
-- **`MCP-Protocol-Version`.** Required on every POST. It must equal `params._meta["io.modelcontextprotocol/protocolVersion"]` exactly. A missing `_meta` key, or a missing header, is a mismatch. After they agree, the version must be one the route serves on the modern path: `2026-07-28`. On a `dual` route a value of `2025-11-25` together with a modern `_meta` agrees but is not served on the modern path, so it gets `-32022`.
+- **`MCP-Protocol-Version`.** Required on every POST. It must equal `params._meta["io.modelcontextprotocol/protocolVersion"]` exactly. A missing `_meta` key on a request, or a missing header, is a mismatch. For a notification or a client response, slice S4 reads the header alone as the marker (it must be `2026-07-28`), and a `_meta` key that is present must equal it `[S4 choice, owner to confirm: the contract does not say whether those messages carry `_meta`]`. After they agree, the version must be one the route serves on the modern path: `2026-07-28`. On a `dual` route a value of `2025-11-25` together with a modern `_meta` agrees but is not served on the modern path, so it gets `-32022`.
 - **`Mcp-Method`.** Required on every request. It must equal the body `method`.
 - **`Mcp-Name`.** Required for `tools/call`, `prompts/get` and `resources/read`; not required and not read for other methods. It must equal `params.name` (`tools/call`, `prompts/get`) or `params.uri` (`resources/read`) after decoding.
 - **Sentinel decoding.** A value that starts with `=?base64?` and ends with `?=` (lowercase, case-sensitive) is Base64 of the UTF-8 name. The proxy decodes the text between the markers with the standard Base64 alphabet and padding `[inferred from the spec's examples]`. Invalid Base64, a decoded value that is not valid UTF-8, or a decoded value longer than the header block limit is a mismatch. A value that is not the sentinel is compared as it is, and must hold only visible ASCII, space and tab (an invalid byte is a mismatch). A plain-ASCII body value that itself looks like the sentinel arrives encoded, so decoding it gives the literal. The spec requires the client to encode such a value; the proxy never decodes twice.

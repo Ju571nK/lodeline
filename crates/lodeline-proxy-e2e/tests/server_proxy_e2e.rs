@@ -794,10 +794,11 @@ async fn proxy_serves_the_last_config_while_the_server_is_down_and_recovers() {
     srv.down().await;
 }
 
-/// A proxy of this build does not report `era_v1`, so the server refuses a
-/// config with a `modern` or `dual` route for it and keeps the stored one.
+/// A proxy of this build reports `era_v1`, so the server accepts a config with a
+/// `modern` or `dual` route for it and stores it. A server that has not seen the
+/// capability refuses the same PUT (`proxy_config_e2e.rs`).
 #[tokio::test]
-async fn the_server_refuses_a_modern_route_for_a_proxy_of_this_build() {
+async fn the_server_accepts_a_modern_route_for_a_proxy_that_reports_era_v1() {
     let Some(pki) = pki("e2e") else { return };
     let srv = Server::start(&pki).await;
     let up = upstream().await;
@@ -811,10 +812,15 @@ async fn the_server_refuses_a_modern_route_for_a_proxy_of_this_build() {
     })
     .await;
     let caps = ctx.store.entry(PROXY_ID).unwrap().capabilities;
-    assert_eq!(caps, vec![lodeline_proxy_api::Capability::PolicyV1]);
-    let stored = ctx.store.config(PROXY_ID).unwrap();
+    assert_eq!(
+        caps,
+        vec![
+            lodeline_proxy_api::Capability::PolicyV1,
+            lodeline_proxy_api::Capability::EraV1
+        ]
+    );
 
-    for era in ["modern", "dual"] {
+    for (era, revision) in [("modern", 1), ("dual", 2)] {
         let mut s = spec(up.port, &[("alice", TOK_A)], 65536);
         s["routes"][0]["era"] = era.into();
         let (st, body) = srv
@@ -822,20 +828,17 @@ async fn the_server_refuses_a_modern_route_for_a_proxy_of_this_build() {
                 "PUT",
                 &cfg_path(),
                 T_CFG,
-                Some(serde_json::json!({"expected_revision": 1, "config": s})),
+                Some(serde_json::json!({"expected_revision": revision, "config": s})),
             )
             .await;
-        assert_eq!(st, 409, "{era}: {body}");
-        assert_eq!(body["error"]["code"], "invalid_state", "{era}");
+        assert_eq!(st, 200, "{era}: {body}");
+        let stored = ctx.store.config(PROXY_ID).unwrap();
+        assert_eq!(stored.config.revision.get(), revision + 1, "{era}");
+        assert_eq!(
+            serde_json::to_value(&stored.config).unwrap()["routes"][0]["era"],
+            era
+        );
     }
-    let after = ctx.store.config(PROXY_ID).unwrap();
-    assert_eq!(after.config.revision, stored.config.revision);
-    assert_eq!(after.config_hash, stored.config_hash);
-    assert_eq!(
-        px.call(TOK_A).await,
-        200,
-        "the proxy keeps serving revision 1"
-    );
 
     px.shutdown().await;
 }

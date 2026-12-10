@@ -47,13 +47,29 @@ pub struct ScopeKey {
 }
 
 impl ScopeKey {
-    /// The scope key of the contract's only protocol revision and source.
+    /// The scope key of the legacy protocol revision and the live source.
     pub fn live(proxy_id: &str, upstream_id: &str, credential_scope_id: &str) -> ScopeKey {
+        ScopeKey::live_at(proxy_id, upstream_id, credential_scope_id, "2025-11-25")
+    }
+
+    /// The scope key of a call that took the modern path: the tool baseline of
+    /// a modern call is its own scope (control-plane.md 6.1b), so a start of
+    /// revision `2026-07-28` never names a reference minted under the legacy one.
+    pub fn live_modern(proxy_id: &str, upstream_id: &str, credential_scope_id: &str) -> ScopeKey {
+        ScopeKey::live_at(proxy_id, upstream_id, credential_scope_id, "2026-07-28")
+    }
+
+    fn live_at(
+        proxy_id: &str,
+        upstream_id: &str,
+        credential_scope_id: &str,
+        protocol_version: &str,
+    ) -> ScopeKey {
         ScopeKey {
             proxy_id: proxy_id.to_string(),
             upstream_id: upstream_id.to_string(),
             credential_scope_id: credential_scope_id.to_string(),
-            protocol_version: "2025-11-25".to_string(),
+            protocol_version: protocol_version.to_string(),
             observation_source: "proxy_live".to_string(),
         }
     }

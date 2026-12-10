@@ -37,6 +37,9 @@ pub struct CallRef {
     /// never the wire id. `None` for `initialize` and for calls refused before
     /// a session was established.
     pub session: Option<u64>,
+    /// The call took the modern path of a `modern` or `dual` route (contracts
+    /// README "Modern-era routes"): no session, protocol version `2026-07-28`.
+    pub modern: bool,
 }
 
 /// Where a call's audit identity comes from: the applied route/credential

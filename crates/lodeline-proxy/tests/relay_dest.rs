@@ -186,6 +186,7 @@ fn credential_origin_mismatch_fails_the_build() {
         allowed_origins: vec![],
         allow_private_destination: false,
         policy: None,
+        era: lodeline_proxy_api::config::Era::Legacy,
         limits: Default::default(),
         scope: None,
     };

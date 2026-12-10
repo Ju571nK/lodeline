@@ -1011,7 +1011,10 @@ impl StatusBuilder {
             "counters": {"auth_failures": [], "unmatched_cancels": []},
             "gaps": gaps,
             "last_assigned_sequence": last_assigned,
-            "capabilities": [lodeline_proxy_api::Capability::PolicyV1],
+            "capabilities": [
+                lodeline_proxy_api::Capability::PolicyV1,
+                lodeline_proxy_api::Capability::EraV1,
+            ],
         });
         let bytes = serde_json::to_vec(&body).map_err(|_| BuildError)?;
         // The shared parser is the contract check; a body it refuses is never sent.
@@ -2824,10 +2827,13 @@ mod tests {
     }
 
     #[test]
-    fn report_lists_the_policy_v1_capability() {
+    fn report_lists_the_policy_v1_and_era_v1_capabilities() {
         let mut b = StatusBuilder::new("px-1", &uid(5000));
         let v = built(&mut b);
-        assert_eq!(v["capabilities"], serde_json::json!(["policy_v1"]));
+        assert_eq!(
+            v["capabilities"],
+            serde_json::json!(["policy_v1", "era_v1"])
+        );
     }
 
     /// The report carries the spool's real numbers and its tail sequence, not

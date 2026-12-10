@@ -582,6 +582,7 @@ mod tests {
             allowed_origins: vec![],
             allow_private_destination: false,
             policy: None,
+            era: lodeline_proxy_api::config::Era::Legacy,
             limits: Default::default(),
             scope: None,
         };

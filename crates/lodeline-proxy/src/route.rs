@@ -16,6 +16,7 @@ use thiserror::Error;
 use tokio::sync::Semaphore;
 
 use lodeline_proxy_api::config::ActorKind as ConfigActorKind;
+use lodeline_proxy_api::config::Era;
 use lodeline_proxy_api::event::{Actor, ActorKind, AuthenticationMethod, EvidenceSource};
 use lodeline_proxy_api::policy::RoutePolicy;
 
@@ -97,6 +98,8 @@ pub struct RouteSpec {
     pub scope: Option<RouteScope>,
     /// Would-deny rules, compiled into the route at build (control-plane.md 6.1a).
     pub policy: Option<RoutePolicy>,
+    /// Which MCP era the route serves (control-plane.md 6.1b).
+    pub era: Era,
 }
 
 /// The inventory scope of a route, fixed in the route table it was built into
@@ -190,6 +193,7 @@ pub struct Route {
     pub(crate) binding: Arc<Binding>,
     pub(crate) upstream_pool: Arc<UpstreamPool>,
     policy: Option<CompiledPolicy>,
+    era: Era,
 }
 
 impl std::fmt::Debug for Route {
@@ -247,6 +251,11 @@ impl Route {
     /// The session binding of this route (T-12b2).
     pub fn binding(&self) -> &Arc<Binding> {
         &self.binding
+    }
+
+    /// The era this route serves in this table.
+    pub fn era(&self) -> Era {
+        self.era
     }
 
     /// The would-deny rules of this route in this table, if it has any.
@@ -416,6 +425,7 @@ impl RouteTable {
                     binding,
                     upstream_pool: Arc::default(),
                     policy: spec.policy.as_ref().map(CompiledPolicy::compile),
+                    era: spec.era,
                 },
             );
         }
@@ -710,6 +720,7 @@ mod tests {
             allowed_origins: vec![],
             allow_private_destination: false,
             policy: None,
+            era: Era::Legacy,
             limits: RemoteLimits::default(),
             scope: None,
         }

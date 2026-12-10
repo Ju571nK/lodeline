@@ -306,6 +306,7 @@ pub struct R<'a> {
     pub origins: Vec<&'a str>,
     pub allow_private: bool,
     pub policy: Option<lodeline_proxy_api::policy::RoutePolicy>,
+    pub era: lodeline_proxy_api::config::Era,
 }
 
 impl<'a> R<'a> {
@@ -317,7 +318,12 @@ impl<'a> R<'a> {
             origins: vec![],
             allow_private: false,
             policy: None,
+            era: lodeline_proxy_api::config::Era::Legacy,
         }
+    }
+    pub fn era(mut self, e: lodeline_proxy_api::config::Era) -> Self {
+        self.era = e;
+        self
     }
     pub fn policy(mut self, p: lodeline_proxy_api::policy::RoutePolicy) -> Self {
         self.policy = Some(p);
@@ -377,6 +383,7 @@ pub fn try_table(
             allowed_origins: r.origins.iter().map(|s| s.to_string()).collect(),
             allow_private_destination: r.allow_private,
             policy: r.policy.clone(),
+            era: r.era,
             limits: Default::default(),
             scope: None,
         })
