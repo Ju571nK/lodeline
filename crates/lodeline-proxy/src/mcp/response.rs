@@ -32,6 +32,7 @@ use serde_json::value::RawValue;
 
 use super::cancel::{Registration, CANCEL_RESPONSE_GRACE};
 use super::classify::{Method, RequestId, ToolName};
+use super::discover::{self, DiscoverVerdict};
 use super::observation::{
     CallRef, Cause, Completed, Delivery, NextCursor, Observation, ObservationSink, Outcome,
     PageUnavailable, ToolDescriptor, ToolListCapture, ToolListPage, MAX_DEFINITION_BYTES,
@@ -96,6 +97,9 @@ pub struct CallCtx {
     wants: bool,
     /// Runs once if the response turns out to be a task handle (route health).
     on_task_handle: Option<Box<dyn FnOnce() + Send + Sync>>,
+    /// Set on a modern `server/discover`: gets the verdict on its answer
+    /// (route health, item 9).
+    on_discover: Option<Box<dyn FnOnce(DiscoverVerdict) + Send + Sync>>,
 }
 
 impl CallCtx {
@@ -118,6 +122,24 @@ impl CallCtx {
             dispatched: false,
             done: false,
             on_task_handle: None,
+            on_discover: None,
+        }
+    }
+
+    /// Mark this call as a modern `server/discover`: its answer is judged and
+    /// `f` runs once with the verdict. The answer itself is relayed untouched.
+    pub fn on_discover(&mut self, f: Box<dyn FnOnce(DiscoverVerdict) + Send + Sync>) {
+        self.on_discover = Some(f);
+    }
+
+    pub fn is_discover(&self) -> bool {
+        self.on_discover.is_some()
+    }
+
+    /// Run the discover callback with `verdict`, once.
+    pub fn judge_discover(&mut self, verdict: DiscoverVerdict) {
+        if let Some(f) = self.on_discover.take() {
+            f(verdict);
         }
     }
 
@@ -285,11 +307,12 @@ impl ResponseTracker {
         caplimits: CaptureLimits,
     ) -> ResponseTracker {
         let capture =
-            (ctx.wants && ctx.is_tools_list() && mode != BodyMode::Opaque).then(|| Capture {
-                buf: Vec::new(),
-                max: caplimits.max_bytes,
-                over: false,
-            });
+            (ctx.wants && (ctx.is_tools_list() || ctx.is_discover()) && mode != BodyMode::Opaque)
+                .then(|| Capture {
+                    buf: Vec::new(),
+                    max: caplimits.max_bytes,
+                    over: false,
+                });
         // Without a consumer the response is not scanned, so there is nothing to
         // tell the grace that an answer arrived: it is not armed.
         let grace = ctx
@@ -404,7 +427,10 @@ impl ResponseTracker {
             self.saw_mismatch = true;
             return;
         }
-        let f = if facts.has_error {
+        // A discover answer with both `result` and `error` goes to the judge,
+        // which reads it as unreadable.
+        let both_for_discover = self.ctx.is_discover() && facts.has_result;
+        let f = if facts.has_error && !both_for_discover {
             Found::Error
         } else {
             Found::Result {
@@ -431,7 +457,29 @@ impl ResponseTracker {
         self.ctx.complete(r);
     }
 
+    /// The verdict on a `server/discover` answer. `None` for a call that is not
+    /// one, a status outside 2xx, a JSON-RPC error answer, and a call that ended
+    /// for a reason that is not the upstream's (the client left, a cancel was
+    /// forwarded). A 2xx answer that never became a readable message within the
+    /// bounds is `Unreadable`.
+    fn discover_verdict(&self, end: End) -> Option<DiscoverVerdict> {
+        if !self.ctx.wants || !self.ctx.is_discover() || !(200..300).contains(&self.status) {
+            return None;
+        }
+        match &self.found {
+            Some((Found::Error, _, _)) => None,
+            Some((Found::Result { .. }, _, true)) => Some(DiscoverVerdict::Unreadable),
+            Some((Found::Result { .. }, bytes, false)) => Some(discover::judge(bytes)),
+            None if end == End::Dropped || self.ctx.registration().cancel_requested() => None,
+            None => Some(DiscoverVerdict::Unreadable),
+        }
+    }
+
     fn resolve(&mut self, end: End) -> Resolution {
+        let verdict = self.discover_verdict(end);
+        if let Some(v) = verdict {
+            self.ctx.judge_discover(v);
+        }
         let status = Some(self.status);
         let sent = |outcome, cause| Resolution {
             outcome,

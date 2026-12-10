@@ -14,6 +14,7 @@
 
 pub mod cancel;
 pub mod classify;
+pub mod discover;
 pub mod initialize;
 pub mod modern;
 pub mod observation;

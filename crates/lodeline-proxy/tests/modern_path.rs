@@ -1150,3 +1150,217 @@ async fn a_legacy_route_parses_params_as_before_the_modern_path_existed() {
         }
     }
 }
+
+// ------------------------------------------------ S5: policy over confirmed names
+
+/// What every `tracing` event of this test binary wrote, as text. The
+/// subscriber is global: a scoped one misses a callsite another test thread
+/// registered first with no subscriber.
+#[derive(Clone, Default)]
+struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl LogBuffer {
+    fn global() -> LogBuffer {
+        static LOG: std::sync::OnceLock<LogBuffer> = std::sync::OnceLock::new();
+        LOG.get_or_init(|| {
+            let log = LogBuffer::default();
+            let buf = log.clone();
+            let sub = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::TRACE)
+                .with_writer(move || buf.clone())
+                .finish();
+            tracing::subscriber::set_global_default(sub).expect("no other global subscriber");
+            log
+        })
+        .clone()
+    }
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn deny_policy(tool: &str) -> lodeline_proxy_api::policy::RoutePolicy {
+    serde_json::from_value(serde_json::json!({"rules": [
+        {"rule_id": "deny-it", "effect": "deny", "enforcement": "would_deny",
+         "match": {"tools": [tool]}}
+    ]}))
+    .unwrap()
+}
+
+async fn policy_route(up: &Up, era: Era, tool: &str) -> Mx {
+    start_with(
+        vec![R::new("a", up.url("/up"), &[("pa", TOKEN)])
+            .era(era)
+            .policy(deny_policy(tool))],
+        limits(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_name_header_that_does_not_equal_the_body_never_yields_a_would_deny() {
+    for era in [Era::Modern, Era::Dual] {
+        let up = ok_up().await;
+        let mx = policy_route(&up, era, "echo").await;
+        let bad: Vec<(&str, H)> = vec![
+            ("another name", mcall_headers("other")),
+            ("case differs", mcall_headers("ECHO")),
+            ("trailing text", mcall_headers("echo2")),
+            ("no name header", mh("tools/call")),
+            (
+                "two name headers",
+                mcall_headers("echo").with("Mcp-Name", "echo"),
+            ),
+            ("bad base64", mcall_headers("=?base64?!!!?=")),
+            (
+                "base64 of another name",
+                mcall_headers("=?base64?b3RoZXI=?="),
+            ),
+            ("upper case sentinel", mcall_headers("=?BASE64?ZWNobw==?=")),
+            ("not utf-8", mcall_headers("=?base64?/w==?=")),
+            (
+                "raw non-ASCII byte",
+                mh("tools/call").with("Mcp-Name", b"ech\xc3\xb6"),
+            ),
+        ];
+        for (i, (why, h)) in bad.into_iter().enumerate() {
+            let r = mx.post(&h, &mcall(&format!("{}", i + 1), "echo")).await;
+            assert_eq!(r.status, 400, "{era:?} {why}: {}", r.text());
+            assert_eq!(rpc(&r)["error"]["code"], -32020, "{era:?} {why}");
+        }
+        assert!(
+            mx.rec.started().is_empty(),
+            "{era:?}: a refused request has no start, so no decision"
+        );
+        assert_eq!(up.count(), 0);
+        assert!(
+            mx.rec
+                .refused()
+                .iter()
+                .all(|r| !format!("{r:?}").contains("deny-it")),
+            "{era:?}: no refusal names a rule"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unusable_body_name_is_not_judged_either() {
+    let up = ok_up().await;
+    let mx = policy_route(&up, Era::Modern, "echo").await;
+    for (i, body) in [
+        mreq("1", "tools/call", r#""name":7,"#),
+        mreq("2", "tools/call", r#""name":null,"#),
+        mreq("3", "tools/call", r#""name":"echo","name":"other","#),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let r = mx.post(&mcall_headers("echo"), body).await;
+        assert!(r.status == 400, "{i}: {}", r.text());
+    }
+    assert!(mx.rec.started().is_empty());
+    assert_eq!(up.count(), 0);
+}
+
+#[tokio::test]
+async fn a_matched_base64_name_gets_the_rule_of_the_plain_name() {
+    for era in [Era::Modern, Era::Dual] {
+        let up = ok_up().await;
+        let mx = policy_route(&up, era, "echo").await;
+        let plain = mx.post(&mcall_headers("echo"), &mcall("1", "echo")).await;
+        assert_eq!(plain.status, 200, "{}", plain.text());
+        let enc = mx
+            .post(&mcall_headers("=?base64?ZWNobw==?="), &mcall("2", "echo"))
+            .await;
+        assert_eq!(enc.status, 200, "{}", enc.text());
+        let started = mx.rec.started();
+        assert_eq!(started.len(), 2, "{era:?}");
+        let rules: Vec<_> = started
+            .iter()
+            .map(|s| s.would_deny.as_ref().map(|i| i.as_str().to_string()))
+            .collect();
+        assert_eq!(
+            rules,
+            [Some("deny-it".to_string()), Some("deny-it".to_string())],
+            "{era:?}"
+        );
+        // the judged name is the validated body name, not the header text
+        for s in &started {
+            assert!(matches!(&s.tool, ToolField::Name(n) if n.as_str() == "echo"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_confirmed_name_the_rules_do_not_name_is_not_denied() {
+    let up = ok_up().await;
+    let mx = policy_route(&up, Era::Modern, "echo").await;
+    let r = mx
+        .post(&mcall_headers("=?base64?b3RoZXI=?="), &mcall("1", "other"))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(mx.rec.started()[0].would_deny.is_none());
+}
+
+#[tokio::test]
+async fn a_non_call_request_is_never_judged_whatever_its_name_header_says() {
+    let up = ok_up().await;
+    let mx = policy_route(&up, Era::Modern, "echo").await;
+    let r = mx
+        .post(&mh("ping").with("Mcp-Name", "echo"), &mreq("1", "ping", ""))
+        .await;
+    assert_eq!(r.status, 200);
+    let started = mx.rec.started();
+    assert_eq!(started.len(), 1);
+    assert!(started[0].would_deny.is_none());
+}
+
+#[tokio::test]
+async fn no_name_header_value_reaches_the_events_or_the_logs() {
+    let log = LogBuffer::global();
+    for era in [Era::Modern, Era::Dual] {
+        let up = ok_up().await;
+        let mx = policy_route(&up, era, "echo").await;
+        // refused: a canary header value that is not the body name
+        let r = mx
+            .post(&mcall_headers("hdr-canary-4f9c1e"), &mcall("1", "echo"))
+            .await;
+        assert_eq!(rpc(&r)["error"]["code"], -32020);
+        // refused: an undecodable sentinel carrying a canary
+        let bad = "=?base64?hdr-canary-4f9c1e!?=";
+        let r = mx.post(&mcall_headers(bad), &mcall("2", "echo")).await;
+        assert_eq!(rpc(&r)["error"]["code"], -32020);
+        // accepted: a Base64 name whose decoded text is a canary tool name
+        let enc = "=?base64?dG9vbC1jYW5hcnktOGIyZDdh?=";
+        let r = mx
+            .post(&mcall_headers(enc), &mcall("3", "tool-canary-8b2d7a"))
+            .await;
+        assert_eq!(r.status, 200, "{}", r.text());
+        // accepted: a `resources/read` URI and a `prompts/get` name
+        let h = mh("resources/read").with("Mcp-Name", "uri-canary-6e1f");
+        let body = mreq("4", "resources/read", r#""uri":"uri-canary-6e1f","#);
+        assert_eq!(mx.post(&h, &body).await.status, 200);
+        let h = mh("prompts/get").with("Mcp-Name", "prompt-canary-3a5b");
+        let body = mreq("5", "prompts/get", r#""name":"prompt-canary-3a5b","#);
+        assert_eq!(mx.post(&h, &body).await.status, 200);
+        let seen = format!("{:?}", mx.rec.all());
+        for c in ["hdr-canary", "uri-canary", "prompt-canary", "dG9vbC1j"] {
+            assert!(!seen.contains(c), "{era:?}: {c} reached the events");
+        }
+    }
+    let text = log.text();
+    for c in ["hdr-canary", "uri-canary", "prompt-canary", "dG9vbC1j"] {
+        assert!(!text.contains(c), "{c} reached the logs: {text}");
+    }
+}
