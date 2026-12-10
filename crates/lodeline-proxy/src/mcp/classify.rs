@@ -308,12 +308,10 @@ impl<'de> Deserialize<'de> for CursorField {
     }
 }
 
-/// `_meta`: whether it carries the modern protocol key, and that key's value
-/// for the modern path's header check.
+/// `_meta`: only whether it carries the modern protocol key.
 #[derive(Default)]
 struct MetaProbe {
     modern: bool,
-    version: MetaVersion,
 }
 
 impl<'de> Deserialize<'de> for MetaProbe {
@@ -325,20 +323,14 @@ impl<'de> Deserialize<'de> for MetaProbe {
                 f.write_str("an object")
             }
             fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<MetaProbe, A::Error> {
-                let mut probe = MetaProbe::default();
+                let mut modern = false;
                 while let Some(k) = m.next_key::<Cow<str>>()? {
                     if k == "io.modelcontextprotocol/protocolVersion" {
-                        // A repeated key never reads as a version: no header equals it.
-                        probe.version = match (probe.modern, m.next_value::<NameField>()?) {
-                            (false, NameField::Str(s)) => MetaVersion::Str(s.into_owned()),
-                            _ => MetaVersion::Other,
-                        };
-                        probe.modern = true;
-                    } else {
-                        m.next_value::<IgnoredAny>()?;
+                        modern = true;
                     }
+                    m.next_value::<IgnoredAny>()?;
                 }
-                Ok(probe)
+                Ok(MetaProbe { modern })
             }
             fn visit_unit<E: de::Error>(self) -> Result<MetaProbe, E> {
                 Ok(MetaProbe::default())
@@ -346,6 +338,54 @@ impl<'de> Deserialize<'de> for MetaProbe {
         }
         d.deserialize_any(V)
     }
+}
+
+/// The value of `_meta["io.modelcontextprotocol/protocolVersion"]`, read only
+/// by the modern path.
+#[derive(Default)]
+struct MetaVersionProbe(MetaVersion);
+
+impl<'de> Deserialize<'de> for MetaVersionProbe {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = MetaVersionProbe;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<MetaVersionProbe, A::Error> {
+                let mut seen = false;
+                let mut version = MetaVersion::Absent;
+                while let Some(k) = m.next_key::<Cow<str>>()? {
+                    if k == "io.modelcontextprotocol/protocolVersion" {
+                        // A repeated key never reads as a version: no header equals it.
+                        version = match (seen, m.next_value::<NameField>()?) {
+                            (false, NameField::Str(s)) => MetaVersion::Str(s.into_owned()),
+                            _ => MetaVersion::Other,
+                        };
+                        seen = true;
+                    } else {
+                        m.next_value::<IgnoredAny>()?;
+                    }
+                }
+                Ok(MetaVersionProbe(version))
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<MetaVersionProbe, E> {
+                Ok(MetaVersionProbe::default())
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// What only the modern path reads from `params`, parsed apart from the probe
+/// of the legacy path so that path reads exactly what it always did.
+#[derive(Deserialize, Default)]
+struct ModernParamsProbe<'a> {
+    #[serde(rename = "_meta", default)]
+    meta: MetaVersionProbe,
+    #[serde(borrow, default)]
+    uri: Option<NameField<'a>>,
 }
 
 /// A raw value that tells an absent key from an explicit `null`.
@@ -397,8 +437,6 @@ struct ParamsProbe<'a> {
     meta: MetaProbe,
     #[serde(rename = "requestId", borrow, default)]
     request_id: Option<&'a RawValue>,
-    #[serde(borrow, default)]
-    uri: Option<NameField<'a>>,
 }
 
 fn first_non_ws(b: &[u8]) -> Option<u8> {
@@ -502,20 +540,27 @@ fn classify_inner(
         return with(RefusalKind::InvalidRequest, ToolField::NotApplicable);
     }
     if let (Some(f), Some(p)) = (facts, probe.as_ref()) {
+        let extra: ModernParamsProbe = match env.params {
+            Some(raw) if raw.get().starts_with('{') => match serde_json::from_str(raw.get()) {
+                Ok(e) => e,
+                Err(_) => return with(RefusalKind::InvalidRequest, ToolField::NotApplicable),
+            },
+            _ => ModernParamsProbe::default(),
+        };
         f.kind = if id.is_some() {
             MessageKind::Request
         } else {
             MessageKind::Notification
         };
         f.method = Some(method.to_string());
-        f.meta_version = p.meta.version.clone();
+        f.meta_version = extra.meta.0;
         let value = |v: &Option<NameField>| match v {
             None => BodyValue::Absent,
             Some(NameField::Str(s)) => BodyValue::Str(s.to_string()),
             Some(NameField::Other(_)) => BodyValue::Other,
         };
         f.name = value(&p.name);
-        f.uri = value(&p.uri);
+        f.uri = value(&extra.uri);
     }
     if !modern_path
         && (method == "server/discover" || probe.as_ref().is_some_and(|p| p.meta.modern))
