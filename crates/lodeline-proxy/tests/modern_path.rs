@@ -1153,18 +1153,27 @@ async fn a_legacy_route_parses_params_as_before_the_modern_path_existed() {
 
 // ------------------------------------------------ S5: policy over confirmed names
 
-/// What `tracing` events of the test's thread wrote, as text.
+/// What every `tracing` event of this test binary wrote, as text. The
+/// subscriber is global: a scoped one misses a callsite another test thread
+/// registered first with no subscriber.
 #[derive(Clone, Default)]
 struct LogBuffer(Arc<Mutex<Vec<u8>>>);
 
 impl LogBuffer {
-    fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync {
-        let buf = self.clone();
-        tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::TRACE)
-            .with_writer(move || buf.clone())
-            .finish()
+    fn global() -> LogBuffer {
+        static LOG: std::sync::OnceLock<LogBuffer> = std::sync::OnceLock::new();
+        LOG.get_or_init(|| {
+            let log = LogBuffer::default();
+            let buf = log.clone();
+            let sub = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::TRACE)
+                .with_writer(move || buf.clone())
+                .finish();
+            tracing::subscriber::set_global_default(sub).expect("no other global subscriber");
+            log
+        })
+        .clone()
     }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
@@ -1319,8 +1328,7 @@ async fn a_non_call_request_is_never_judged_whatever_its_name_header_says() {
 
 #[tokio::test]
 async fn no_name_header_value_reaches_the_events_or_the_logs() {
-    let log = LogBuffer::default();
-    let _guard = tracing::subscriber::set_default(log.subscriber());
+    let log = LogBuffer::global();
     for era in [Era::Modern, Era::Dual] {
         let up = ok_up().await;
         let mx = policy_route(&up, era, "echo").await;
