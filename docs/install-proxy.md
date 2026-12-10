@@ -635,7 +635,16 @@ Read this before you rely on a record.
 **Protocol versions**
 - A route relays protocol revision 2025-11-25 and answers a request for 2026-07-28
   with an empty 400, unless the operator sets the route's `era` to `modern` or
-  `dual`. No client is proven against such a route yet, so leave `era` unset.
+  `dual`. No client is proven for `tools/call` against such a route yet, so leave
+  `era` unset in production. Which `era` each client can connect to (measured on
+  2026-12-10 for connect and list only, no `tools/call`):
+
+  | Client | `legacy` | `modern` | `dual` |
+  |---|---|---|---|
+  | Claude Code 2.1.335 | connects (falls back after the empty 400) | connects | connects |
+  | Cursor CLI 2026.11.22 (sends only legacy requests) | connects | fails | connects |
+  | Codex 0.173.0, default (legacy) | connects | fails | connects |
+  | Codex 0.173.0 with the in-development `mcp_2026_07_28` feature on (sends only modern requests, does not fall back) | fails | connects | connects |
 - A client that offers 2025-06-18 works only when the upstream answers
   2025-11-25. An upstream that answers 2025-06-18 gets the session refused: the
   client sees a JSON-RPC error `-32603`, and the proxy ends the upstream session.
