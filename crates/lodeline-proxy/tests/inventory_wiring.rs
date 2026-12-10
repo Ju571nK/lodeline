@@ -107,6 +107,7 @@ impl Rig {
             })),
             audit: None,
             session: Some(session_of(principal)),
+            modern: false,
         };
         let id = RequestId::from_raw("1").unwrap();
         let started = RequestStarted {
@@ -335,6 +336,7 @@ async fn a_route_without_a_known_scope_is_ignored() {
         scope: None,
         audit: None,
         session: Some(session_of("pr")),
+        modern: false,
     };
     r.sink.observe(Observation::Completed(Completed {
         call,
@@ -443,6 +445,7 @@ impl Rig {
             })),
             audit: None,
             session: Some(session_of(principal)),
+            modern: false,
         }
     }
 

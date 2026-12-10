@@ -657,6 +657,7 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
         audit,
         // Set once the session is looked up (below).
         session: None,
+        modern: false,
     };
 
     // The request body is read in full under the request limit BEFORE any
@@ -1497,6 +1498,9 @@ fn refusal_response(r: &Refusal) -> Response<RespBody> {
             jsonrpc_error(r.id.as_ref(), -32602, "Invalid params", StatusCode::OK)
         }
         RefusalKind::RequestTooLarge => fixed(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large"),
+        RefusalKind::ModernHeader
+        | RefusalKind::ModernVersion
+        | RefusalKind::SubscriptionsListen => empty(bad),
     }
 }
 

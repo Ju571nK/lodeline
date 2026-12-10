@@ -173,6 +173,7 @@ fn route_specs(cfg: &ProxyConfig) -> Result<Vec<RouteSpec>, BuildError> {
             allowed_origins: cfg.allowed_origins.clone(),
             allow_private_destination: r.allow_private_destination,
             policy: r.policy.clone(),
+            era: r.era,
             limits: remote_limits(r),
             scope: Some(crate::route::RouteScope {
                 upstream_id: r.upstream_id.as_str().to_string(),
@@ -1071,33 +1072,77 @@ mod tests {
         );
     }
 
-    /// Until a later release acts on `era`, a route that asks for anything but
-    /// `legacy` is an invalid config: it is refused whole and the last good table
-    /// stays, so a route can never look modern while it still answers B1.
+    /// `modern` and `dual` are applied into the route table; an unknown value is
+    /// still an invalid config that keeps the last good table.
     #[test]
-    fn a_route_era_other_than_legacy_is_refused_and_keeps_the_previous_table() {
+    fn a_route_era_is_applied_into_the_table() {
+        use lodeline_proxy_api::config::Era;
         let f = fx();
         let table = TableHandle::new();
         let mut s = sync(&f, &table);
         s.on_fetch(Instant::now(), body(&std_cfg(1)));
-        for era in ["modern", "dual", "both"] {
-            let mut c = std_cfg(2);
-            c["routes"][0]["era"] = json!(era);
+        assert_eq!(
+            table.current().unwrap().route("r1").unwrap().era(),
+            Era::Legacy
+        );
+        for (rev, (text, want)) in [
+            ("modern", Era::Modern),
+            ("dual", Era::Dual),
+            ("legacy", Era::Legacy),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut c = std_cfg(rev as i64 + 2);
+            c["routes"][0]["era"] = json!(text);
             assert_eq!(
                 s.on_fetch(Instant::now(), body(&c)),
-                SyncOutcome::Kept(LastUpdateError::ValidationFailed),
-                "{era}"
+                SyncOutcome::Applied {
+                    revision: rev as i64 + 2
+                },
+                "{text}"
             );
-            assert!(authenticates(&table, "tok-1"), "{era}");
-            assert_eq!(s.applied_revision(), Some(1), "{era}");
-            assert_eq!(s.status().config_state, ConfigState::Valid);
+            assert_eq!(
+                table.current().unwrap().route("r1").unwrap().era(),
+                want,
+                "{text}"
+            );
         }
-        let mut legacy = std_cfg(2);
-        legacy["routes"][0]["era"] = json!("legacy");
+        let mut bad = std_cfg(9);
+        bad["routes"][0]["era"] = json!("both");
         assert_eq!(
-            s.on_fetch(Instant::now(), body(&legacy)),
-            SyncOutcome::Applied { revision: 2 }
+            s.on_fetch(Instant::now(), body(&bad)),
+            SyncOutcome::Kept(LastUpdateError::ValidationFailed)
         );
+        assert_eq!(s.applied_revision(), Some(4));
+        assert_eq!(
+            table.current().unwrap().route("r1").unwrap().era(),
+            Era::Legacy
+        );
+        assert_eq!(s.status().config_state, ConfigState::Valid);
+    }
+
+    /// Era is per route: one route can be modern while another stays legacy.
+    #[test]
+    fn two_routes_keep_their_own_era() {
+        use lodeline_proxy_api::config::Era;
+        let f = fx();
+        let table = TableHandle::new();
+        let mut s = sync(&f, &table);
+        let mut c = std_cfg(1);
+        let mut second = c["routes"][0].clone();
+        second["route_id"] = json!("r2");
+        second["upstream_id"] = json!("up-2");
+        second["era"] = json!("dual");
+        c["routes"].as_array_mut().unwrap().push(second);
+        c["routes"][0]["era"] = json!("modern");
+        let out = s.on_fetch(Instant::now(), body(&c));
+        if out != (SyncOutcome::Applied { revision: 1 }) {
+            panic!("{out:?}");
+        }
+        let t = table.current().unwrap();
+        assert_eq!(t.route("r1").unwrap().era(), Era::Modern);
+        assert_eq!(t.route("r2").unwrap().era(), Era::Dual);
     }
 
     /// A failed fetch/parse/build keeps the last good table until its deadline and

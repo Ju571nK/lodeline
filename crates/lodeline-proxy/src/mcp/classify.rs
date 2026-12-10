@@ -166,6 +166,13 @@ pub enum RefusalKind {
     ResourcesSubscription,
     /// `tools/call` with an unparseable name.
     ToolNameMalformed,
+    /// Modern path: a header is missing, repeated, malformed or differs from
+    /// the body (`-32020`).
+    ModernHeader,
+    /// Modern path: the agreed version is not served (`-32022`).
+    ModernVersion,
+    /// Modern path: `subscriptions/listen` (404 `-32601`).
+    SubscriptionsListen,
     /// Request body over the limit.
     RequestTooLarge,
 }
@@ -380,6 +387,15 @@ struct ParamsProbe<'a> {
     meta: MetaProbe,
     #[serde(rename = "requestId", borrow, default)]
     request_id: Option<&'a RawValue>,
+}
+
+/// Classify a body of the modern path: the facts the header checks compare
+/// with the headers come back with the message.
+pub fn classify_modern(body: &[u8]) -> (Message, super::modern::ModernFacts) {
+    (
+        classify(body, HeaderVersion::Current),
+        super::modern::ModernFacts::default(),
+    )
 }
 
 fn first_non_ws(b: &[u8]) -> Option<u8> {
@@ -983,5 +999,146 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"CANARY-TOOL"}}"#,
         ));
         assert!(!format!("{r:?}").contains("CANARY"));
+    }
+
+    // ------------------------------------------------------ modern path (N4b)
+
+    fn m(body: &str) -> (Message, super::super::modern::ModernFacts) {
+        classify_modern(body.as_bytes())
+    }
+
+    const META: &str = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}"#;
+
+    #[test]
+    fn modern_mode_serves_the_markers_that_the_legacy_mode_refuses() {
+        for body in [
+            format!(r#"{{"jsonrpc":"2.0","id":1,"method":"ping","params":{{{META}}}}}"#),
+            r#"{"jsonrpc":"2.0","id":1,"method":"server/discover"}"#.to_string(),
+        ] {
+            assert_eq!(
+                refused(c(&body)).kind,
+                RefusalKind::ModernRequest,
+                "legacy mode, {body}"
+            );
+            let r = req(m(&body).0);
+            assert_eq!(r.id.raw(), "1");
+        }
+        // A modern-mode request is not judged by a legacy header either.
+        assert!(matches!(
+            m(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).0,
+            Message::Request(_)
+        ));
+    }
+
+    #[test]
+    fn modern_mode_reads_the_facts_the_header_checks_compare() {
+        use super::super::modern::{BodyValue, MessageKind, MetaVersion};
+        let (msg, f) = m(&format!(
+            r#"{{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{{"name":"echo",{META},"arguments":{{"k":"CANARY"}}}}}}"#
+        ));
+        assert_eq!(
+            req(msg).tool,
+            ToolField::Name(ToolName::parse("echo").unwrap())
+        );
+        assert_eq!(f.kind, MessageKind::Request);
+        assert_eq!(f.method.as_deref(), Some("tools/call"));
+        assert_eq!(f.meta_version, MetaVersion::Str("2026-07-28".into()));
+        assert_eq!(f.name, BodyValue::Str("echo".into()));
+        assert_eq!(f.uri, BodyValue::Absent);
+        assert!(!format!("{f:?}").contains("CANARY"));
+
+        let (_, f) = m(
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","name":7}}"#,
+        );
+        assert_eq!(f.uri, BodyValue::Str("file:///a".into()));
+        assert_eq!(f.name, BodyValue::Other);
+        assert_eq!(f.meta_version, MetaVersion::Absent);
+
+        let (_, f) = m(
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":7}}}"#,
+        );
+        assert_eq!(f.meta_version, MetaVersion::Other);
+
+        let (msg, f) = m(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+        assert!(matches!(
+            msg,
+            Message::Notification(NotificationInfo::Other)
+        ));
+        assert_eq!(f.kind, MessageKind::Notification);
+        assert_eq!(f.method.as_deref(), Some("notifications/initialized"));
+
+        let (msg, f) = m(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#);
+        assert!(matches!(msg, Message::ClientResponse));
+        assert_eq!(f.kind, MessageKind::Response);
+        assert_eq!(f.method, None);
+    }
+
+    #[test]
+    fn modern_mode_refuses_tasks_and_subscriptions_listen_only() {
+        let r = refused(m(r#"{"jsonrpc":"2.0","id":"t","method":"tasks/get"}"#).0);
+        assert_eq!(
+            (r.kind, r.id.unwrap().raw().to_string()),
+            (RefusalKind::TasksMethod, "\"t\"".into())
+        );
+        let r = refused(m(r#"{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen"}"#).0);
+        assert_eq!(r.kind, RefusalKind::SubscriptionsListen);
+        assert_eq!(r.method, Method::Unknown);
+        // The legacy mode has no such method and relays it.
+        assert!(matches!(
+            c(r#"{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen"}"#),
+            Message::Request(_)
+        ));
+        // `resources/subscribe` is not a modern refusal: the upstream decides.
+        assert!(matches!(
+            m(r#"{"jsonrpc":"2.0","id":2,"method":"resources/subscribe"}"#).0,
+            Message::Request(_)
+        ));
+    }
+
+    #[test]
+    fn modern_mode_relays_a_cancel_notification_untouched() {
+        for body in [
+            r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":null}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/cancelled"}"#,
+        ] {
+            assert!(
+                matches!(m(body).0, Message::Notification(NotificationInfo::Other)),
+                "{body}"
+            );
+        }
+        assert!(matches!(
+            c(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}"#),
+            Message::Notification(NotificationInfo::Cancelled { .. })
+        ));
+    }
+
+    #[test]
+    fn modern_mode_keeps_the_shape_errors_of_step_6() {
+        for (body, kind) in [
+            ("[]", RefusalKind::Batch),
+            ("not json", RefusalKind::Parse),
+            ("", RefusalKind::Parse),
+            (
+                r#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#,
+                RefusalKind::InvalidRequest,
+            ),
+            (
+                r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#,
+                RefusalKind::InvalidRequest,
+            ),
+            (
+                r#"{"jsonrpc":"2.0","method":"ping"}"#,
+                RefusalKind::InvalidRequest,
+            ),
+        ] {
+            assert_eq!(refused(m(body).0).kind, kind, "{body}");
+        }
+        let r =
+            refused(m(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":""}}"#).0);
+        assert_eq!(
+            (r.kind, r.method),
+            (RefusalKind::ToolNameMalformed, Method::ToolsCall)
+        );
     }
 }

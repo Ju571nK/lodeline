@@ -1248,6 +1248,7 @@ mod tests {
             })),
             audit: Some(audit()),
             session,
+            modern: false,
         }
     }
 
@@ -2462,5 +2463,143 @@ mod tests {
             };
             assert!(ev.validate().is_ok(), "{o:?} {d:?} {c:?}");
         }
+    }
+
+    // ----------------------------------------------------- modern path (N4b)
+
+    fn modern(mut r: RequestStarted) -> RequestStarted {
+        r.call.modern = true;
+        r.call.session = None;
+        r
+    }
+
+    #[tokio::test]
+    async fn a_modern_call_start_carries_protocol_version_2026_07_28() {
+        let name = || ToolField::Name(ToolName::parse("echo").unwrap());
+        let ev = spooled_starts(vec![
+            modern(started(1, Method::Ping, ToolField::NotApplicable)),
+            modern(started(2, Method::ToolsCall, name())),
+            modern(started(3, Method::Unknown, ToolField::NotApplicable)),
+            // The same call outside a session on the legacy path stays unknown.
+            RequestStarted {
+                call: call(4, None),
+                ..started(4, Method::Ping, ToolField::NotApplicable)
+            },
+        ])
+        .await;
+        let versions: Vec<&str> = ev
+            .iter()
+            .map(|e| e["payload"]["protocol_version"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            versions,
+            ["2026-07-28", "2026-07-28", "2026-07-28", "unknown"]
+        );
+        assert_eq!(ev[1]["payload"]["tool"]["status"], "metadata_unavailable");
+        assert_eq!(ev[2]["payload"]["method"], "unknown");
+    }
+
+    #[test]
+    fn a_modern_call_looks_its_tool_up_in_the_modern_scope() {
+        let proxy = Id::new("px-1").unwrap();
+        let legacy = scope_key(&proxy, &call(1, Some(1))).unwrap();
+        let mut m = call(1, None);
+        m.modern = true;
+        let modern = scope_key(&proxy, &m).unwrap();
+        assert_eq!(legacy.protocol_version, "2025-11-25");
+        assert_eq!(modern.protocol_version, "2026-07-28");
+        assert_eq!(
+            (&modern.upstream_id, &modern.credential_scope_id),
+            (&legacy.upstream_id, &legacy.credential_scope_id)
+        );
+    }
+
+    /// Contract item 4: a refusal of the modern path is `protocol_error` and
+    /// `not_sent`, on a start whose method and version are both `unknown`. The
+    /// two item 7 refusals keep their existing reasons, the header refusals
+    /// store none.
+    #[tokio::test]
+    async fn modern_refusals_are_stored_unknown_unknown_with_the_existing_reasons_only() {
+        let d = tempfile::tempdir().unwrap();
+        let sp = spool(d.path());
+        let (g, _) = gaps();
+        let (sink, h) =
+            InvocationSink::start(Admission::new(sp.clone()), "px-1", sp.epoch_id(), None, g)
+                .unwrap();
+        let kinds = [
+            RefusalKind::ModernHeader,
+            RefusalKind::ModernVersion,
+            RefusalKind::SubscriptionsListen,
+            RefusalKind::TasksMethod,
+            RefusalKind::Parse,
+        ];
+        for (i, kind) in kinds.into_iter().enumerate() {
+            let mut c = call(i as u64 + 1, None);
+            c.modern = true;
+            sink.observe(Observation::Refused(RequestRefused {
+                call: c,
+                reason: kind,
+                method: Method::Ping,
+                request_id: None,
+                tool: ToolField::NotApplicable,
+                http_status: 400,
+                request_bytes: 0,
+                received_at: SystemTime::now(),
+            }));
+        }
+        wait_for(|| sp.snapshot().unsent_events == 2 * kinds.len() as u64).await;
+        h.shutdown(Duration::from_secs(5)).await;
+        let ev = events(d.path());
+        let mut got = Vec::new();
+        for pair in ev.chunks(2) {
+            assert_eq!(
+                pair[0]["payload"]["protocol_version"], "unknown",
+                "{pair:?}"
+            );
+            assert_eq!(pair[0]["payload"]["method"], "unknown", "{pair:?}");
+            assert_eq!(pair[1]["payload"]["outcome"], "protocol_error");
+            assert_eq!(pair[1]["payload"]["delivery_state"], "not_sent");
+            got.push(pair[1]["payload"]["reason"].as_str().map(str::to_string));
+        }
+        assert_eq!(
+            got,
+            [
+                None,
+                None,
+                Some("modern_request_unsupported".to_string()),
+                Some("task_augmentation_unsupported".to_string()),
+                None
+            ]
+        );
+    }
+
+    /// An unparseable tool name is refused after the headers confirmed the
+    /// method and the version, so its start keeps both.
+    #[tokio::test]
+    async fn a_modern_malformed_tool_name_keeps_the_confirmed_method_and_version() {
+        let d = tempfile::tempdir().unwrap();
+        let sp = spool(d.path());
+        let (g, _) = gaps();
+        let (sink, h) =
+            InvocationSink::start(Admission::new(sp.clone()), "px-1", sp.epoch_id(), None, g)
+                .unwrap();
+        let mut c = call(1, None);
+        c.modern = true;
+        sink.observe(Observation::Refused(RequestRefused {
+            call: c,
+            reason: RefusalKind::ToolNameMalformed,
+            method: Method::ToolsCall,
+            request_id: None,
+            tool: ToolField::Malformed,
+            http_status: 200,
+            request_bytes: 0,
+            received_at: SystemTime::now(),
+        }));
+        wait_for(|| sp.snapshot().unsent_events == 2).await;
+        h.shutdown(Duration::from_secs(5)).await;
+        let ev = events(d.path());
+        assert_eq!(ev[0]["payload"]["protocol_version"], "2026-07-28");
+        assert_eq!(ev[0]["payload"]["method"], "tools/call");
+        assert_eq!(ev[0]["payload"]["tool"]["status"], "unavailable");
     }
 }

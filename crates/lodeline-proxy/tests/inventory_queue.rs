@@ -68,6 +68,7 @@ async fn a_dropped_page_never_makes_a_listing_complete() {
             })),
             audit: None,
             session: Some(session_of(principal)),
+            modern: false,
         };
         let id = RequestId::from_raw("1").unwrap();
         let started = RequestStarted {
@@ -154,6 +155,7 @@ async fn a_session_end_waits_for_capacity_instead_of_disappearing() {
         })),
         audit: None,
         session: Some(session_of("pr")),
+        modern: false,
     };
     let id = RequestId::from_raw("1").unwrap();
     let start = RequestStarted {
@@ -194,6 +196,7 @@ async fn a_session_end_waits_for_capacity_instead_of_disappearing() {
             })),
             audit: None,
             session: Some(i as u64 + 100),
+            modern: false,
         };
         let rid = RequestId::from_raw("1").unwrap();
         // No started fact: each completion queues a fail-closed Abort marker,
