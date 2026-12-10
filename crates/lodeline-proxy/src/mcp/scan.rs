@@ -3,7 +3,8 @@
 //! constant memory per message, no copy of the result, no buffering.
 //!
 //! - [`MsgScanner`]: one JSON-RPC message. Recognises the top-level `id`,
-//!   `method`, `result`, `error` keys and `result.isError`.
+//!   `method`, `result`, `error` keys, `result.isError` and
+//!   `result.resultType`.
 //! - [`SseParser`]: SSE line framing (`\n`, `\r\n`, `\r`) that hands the `data`
 //!   field bytes of each event to a callback.
 //!
@@ -24,6 +25,9 @@ pub struct Facts {
     pub is_error: bool,
     /// `result.task` was an object: a task handle (2025-11-25 `CreateTaskResult`).
     pub has_task: bool,
+    /// `result.resultType` was the string `input_required`: a multi round-trip
+    /// request still waiting for the client (MCP 2026-07-28).
+    pub input_required: bool,
     pub id: IdFact,
 }
 
@@ -46,6 +50,7 @@ enum Key {
     Error,
     IsError,
     Task,
+    ResultType,
     Other,
 }
 
@@ -61,6 +66,7 @@ enum StrRole {
     Skip,
     Key,
     Id,
+    ResultType,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,10 +75,13 @@ enum LitRole {
     Id,
     IsError,
     Task,
+    ResultType,
 }
 
 const MAX_TRACKED: usize = 2;
-const KEY_CAP: usize = 8;
+const KEY_CAP: usize = 16;
+// The value `input_required` plus its quotes; a longer value cannot be it.
+const RESULT_TYPE_CAP: usize = 40;
 // `"` + MAX_ID_BYTES + escapes headroom; an id above this is invalid anyway.
 const ID_CAP: usize = MAX_ID_BYTES + 8;
 
@@ -96,6 +105,9 @@ pub struct MsgScanner {
     // id / literal capture
     id_buf: Vec<u8>,
     id_over: bool,
+    // `result.resultType` string capture, raw JSON with its quotes
+    rt_buf: Vec<u8>,
+    rt_over: bool,
     lit: Vec<u8>,
     lit_role: LitRole,
     in_lit: bool,
@@ -127,6 +139,8 @@ impl Default for MsgScanner {
             key_other: false,
             id_buf: Vec::new(),
             id_over: false,
+            rt_buf: Vec::new(),
+            rt_over: false,
             lit: Vec::new(),
             lit_role: LitRole::Skip,
             in_lit: false,
@@ -248,6 +262,11 @@ impl MsgScanner {
             }
             (2, Key::IsError) if parent == Key::Result => LitRole::IsError,
             (2, Key::Task) if parent == Key::Result => LitRole::Task,
+            (2, Key::ResultType) if parent == Key::Result => {
+                // A repeated key: the last value counts, as a JSON parser reads it.
+                self.facts.input_required = false;
+                LitRole::ResultType
+            }
             _ => LitRole::Skip,
         }
     }
@@ -316,11 +335,22 @@ impl MsgScanner {
             self.role = StrRole::Key;
             self.key_len = 0;
             self.key_other = false;
-        } else if self.note_value() == LitRole::Id {
-            self.role = StrRole::Id;
-            self.id_buf.clear();
-            self.id_over = false;
-            self.id_buf.push(b'"');
+        } else {
+            match self.note_value() {
+                LitRole::Id => {
+                    self.role = StrRole::Id;
+                    self.id_buf.clear();
+                    self.id_over = false;
+                    self.id_buf.push(b'"');
+                }
+                LitRole::ResultType => {
+                    self.role = StrRole::ResultType;
+                    self.rt_buf.clear();
+                    self.rt_over = false;
+                    self.rt_buf.push(b'"');
+                }
+                _ => {}
+            }
         }
     }
 
@@ -381,12 +411,22 @@ impl MsgScanner {
     }
 
     fn role_push_raw(&mut self, b: u8) {
-        if self.role == StrRole::Id {
-            if self.id_buf.len() < ID_CAP {
-                self.id_buf.push(b);
-            } else {
-                self.id_over = true;
+        match self.role {
+            StrRole::Id => {
+                if self.id_buf.len() < ID_CAP {
+                    self.id_buf.push(b);
+                } else {
+                    self.id_over = true;
+                }
             }
+            StrRole::ResultType => {
+                if self.rt_buf.len() < RESULT_TYPE_CAP {
+                    self.rt_buf.push(b);
+                } else {
+                    self.rt_over = true;
+                }
+            }
+            StrRole::Skip | StrRole::Key => {}
         }
     }
 
@@ -421,6 +461,7 @@ impl MsgScanner {
                     (1, b"error") => Key::Error,
                     (2, b"isError") if parent == Key::Result => Key::IsError,
                     (2, b"task") if parent == Key::Result => Key::Task,
+                    (2, b"resultType") if parent == Key::Result => Key::ResultType,
                     _ => Key::Other,
                 };
                 if let Some(f) = self.top() {
@@ -438,6 +479,15 @@ impl MsgScanner {
                         .map(IdFact::Value)
                         .unwrap_or(IdFact::Invalid)
                 };
+            }
+            StrRole::ResultType => {
+                self.rt_buf.push(b'"');
+                // Decoded as JSON so an escaped spelling counts as the same value.
+                self.facts.input_required = !self.rt_over
+                    && std::str::from_utf8(&self.rt_buf)
+                        .ok()
+                        .and_then(|s| serde_json::from_str::<String>(s).ok())
+                        .is_some_and(|v| v == "input_required");
             }
             StrRole::Skip => {}
         }
@@ -478,7 +528,7 @@ impl MsgScanner {
                     self.facts.is_error = true;
                 }
             }
-            LitRole::Task | LitRole::Skip => {}
+            LitRole::Task | LitRole::ResultType | LitRole::Skip => {}
         }
         self.lit_role = LitRole::Skip;
     }
@@ -655,6 +705,40 @@ mod tests {
     }
 
     /// N10 ii: only an object at `result.task` is a task handle.
+    #[test]
+    fn input_required_is_the_string_at_result_result_type() {
+        for yes in [
+            &br#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"input_required"}}"#[..],
+            br#"{"id":1,"result":{"a":1,"resultType":"input_required","b":2}}"#,
+            br#"{"id":1,"result":{"resultType":"input\u005frequired"}}"#,
+            br#"{"id":1,"result":{"resultType":"x","resultType":"input_required"}}"#,
+            br#"{"id":1,"result":{"result\u0054ype":"input_required"}}"#,
+        ] {
+            let f = scan_all_splits(yes);
+            assert!(
+                f.complete && f.input_required,
+                "{}",
+                String::from_utf8_lossy(yes)
+            );
+        }
+        for no in [
+            &br#"{"id":1,"result":{"resultType":"complete"}}"#[..],
+            br#"{"id":1,"result":{}}"#,
+            br#"{"id":1,"result":{"resultType":"input_required_x"}}"#,
+            br#"{"id":1,"result":{"resultType":"Input_Required"}}"#,
+            br#"{"id":1,"result":{"resultType":5}}"#,
+            br#"{"id":1,"result":{"resultType":["input_required"]}}"#,
+            br#"{"id":1,"result":{"resultType":"input_required","resultType":"complete"}}"#,
+            br#"{"id":1,"result":{"a":{"resultType":"input_required"}}}"#,
+            br#"{"id":1,"resultType":"input_required","result":{}}"#,
+            br#"{"id":1,"error":{"resultType":"input_required"}}"#,
+            br#"{"id":1,"result":{"resultType":"input_requiredinput_requiredinput_required"}}"#,
+        ] {
+            let f = scan_all_splits(no);
+            assert!(!f.input_required, "{}", String::from_utf8_lossy(no));
+        }
+    }
+
     #[test]
     fn task_handle_is_an_object_at_result_task() {
         let f = scan_all_splits(

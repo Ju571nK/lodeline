@@ -279,7 +279,12 @@ impl Capture {
 }
 
 enum Found {
-    Result { tool_error: bool, task: bool },
+    Result {
+        tool_error: bool,
+        task: bool,
+        /// A modern-path `result.resultType` of `input_required`.
+        input_required: bool,
+    },
     Error,
 }
 
@@ -436,6 +441,7 @@ impl ResponseTracker {
             Found::Result {
                 tool_error: self.ctx.is_tools_call() && facts.is_error,
                 task: self.ctx.is_tools_call() && facts.has_task,
+                input_required: self.ctx.call().modern && facts.input_required,
             }
         };
         self.found = Some((f, bytes, over));
@@ -501,6 +507,11 @@ impl ResponseTracker {
                     r
                 }
                 Found::Result { task: true, .. } => sent(Outcome::ProtocolError, Cause::TaskHandle),
+                // Item 8: a complete HTTP answer, not the final result of the call.
+                Found::Result {
+                    input_required: true,
+                    ..
+                } => sent(Outcome::Unknown, Cause::None),
                 Found::Result { tool_error, .. } => {
                     let mut r = sent(
                         if tool_error {

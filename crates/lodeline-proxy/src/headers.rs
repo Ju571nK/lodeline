@@ -50,6 +50,8 @@ const REQUEST_STRIP: &[&str] = &[
     "last-event-id",
 ];
 
+const X_ACCEL_BUFFERING: HeaderName = HeaderName::from_static("x-accel-buffering");
+
 /// Response headers forwarded from upstream (control-plane.md §5.3 M-4).
 /// `Content-Length` is forwarded; chunked framing is set by hyper.
 const RESPONSE_ALLOW: &[&str] = &[
@@ -132,6 +134,22 @@ pub fn downstream_response_headers(src: &HeaderMap) -> HeaderMap {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
+    out
+}
+
+/// The response headers of a modern-path call: the allowlisted ones, plus the
+/// upstream's `X-Accel-Buffering` when it sent one, and `no` for an event
+/// stream when it did not (control-plane.md 5.3a). A legacy call never takes
+/// this path.
+pub fn modern_response_headers(src: &HeaderMap, event_stream: bool) -> HeaderMap {
+    let mut out = downstream_response_headers(src);
+    if src.contains_key(X_ACCEL_BUFFERING) {
+        for v in src.get_all(X_ACCEL_BUFFERING) {
+            out.append(X_ACCEL_BUFFERING, v.clone());
+        }
+    } else if event_stream {
+        out.insert(X_ACCEL_BUFFERING, HeaderValue::from_static("no"));
+    }
     out
 }
 
@@ -324,5 +342,45 @@ mod tests {
             assert!(!out.contains_key(dropped), "{dropped} must be dropped");
         }
         assert_eq!(out["x-content-type-options"], "nosniff");
+    }
+
+    #[test]
+    fn modern_responses_forward_or_set_x_accel_buffering() {
+        let sse = |extra: &[(&str, &str)]| {
+            let mut v = vec![("content-type", "text/event-stream")];
+            v.extend_from_slice(extra);
+            hm(&v)
+        };
+        let get = |h: &HeaderMap| {
+            h.get_all("x-accel-buffering")
+                .iter()
+                .map(|v| v.to_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(get(&modern_response_headers(&sse(&[]), true)), ["no"]);
+        assert_eq!(
+            get(&modern_response_headers(
+                &sse(&[("x-accel-buffering", "yes")]),
+                true
+            )),
+            ["yes"]
+        );
+        let json = hm(&[("content-type", "application/json")]);
+        assert!(get(&modern_response_headers(&json, false)).is_empty());
+        let json = hm(&[
+            ("content-type", "application/json"),
+            ("x-accel-buffering", "no"),
+        ]);
+        assert_eq!(get(&modern_response_headers(&json, false)), ["no"]);
+        // The legacy builder never carries it.
+        assert!(get(&downstream_response_headers(&sse(&[(
+            "x-accel-buffering",
+            "no"
+        )])))
+        .is_empty());
+        assert_eq!(
+            modern_response_headers(&sse(&[]), true)["x-content-type-options"],
+            "nosniff"
+        );
     }
 }

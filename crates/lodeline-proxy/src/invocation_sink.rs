@@ -2467,6 +2467,8 @@ mod tests {
             (O::Unknown, D::Sent, C::CancelNoResponse),
             (O::Unknown, D::NotSent, C::CancelledBeforeDispatch),
             (O::Unknown, D::Unknown, C::ClientGone),
+            (O::Unknown, D::Sent, C::ClientGone),
+            (O::Unknown, D::Sent, C::None),
             (O::Unknown, D::Sent, C::UpstreamSessionEnded),
             (O::ProtocolError, D::NotSent, C::RouteUnsupported),
         ] {
