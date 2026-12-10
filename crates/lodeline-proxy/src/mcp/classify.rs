@@ -1188,4 +1188,15 @@ mod tests {
             (RefusalKind::ToolNameMalformed, Method::ToolsCall)
         );
     }
+
+    #[test]
+    fn legacy_mode_reads_no_uri_and_no_meta_value() {
+        // Only the modern path reads these; the legacy probe is as before.
+        for body in [
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"a","uri":"b"}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":{"x":1},"uri":7}}"#,
+        ] {
+            assert!(matches!(c(body), Message::Request(_)), "{body}");
+        }
+    }
 }

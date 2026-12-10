@@ -1098,3 +1098,55 @@ async fn rolling_a_route_back_to_legacy_answers_b1_again() {
         200
     );
 }
+
+// ------------------------------------------------- legacy parses as on main
+
+/// What one legacy body gets from a proxy: status, answer, and the bytes the
+/// upstream saw (`None`: nothing reached it).
+async fn legacy_outcome(era: Option<Era>, body: &str) -> (u16, String, Option<Vec<u8>>) {
+    let up = ok_up().await;
+    let mut r = R::new("a", up.url("/up"), &[("pa", TOKEN)]);
+    if let Some(e) = era {
+        r = r.era(e);
+    }
+    let mx = start_with(vec![r], limits()).await;
+    let sid = mx.legacy_session().await;
+    let before = up.count();
+    let resp = mx.post(&Mx::legacy_headers(&sid), body).await;
+    let seen = (up.count() > before).then(|| up.last().body);
+    (resp.status, resp.text(), seen)
+}
+
+#[tokio::test]
+async fn a_legacy_route_parses_params_as_before_the_modern_path_existed() {
+    let big = "x".repeat(100_000);
+    let meta_version = |v: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"ping","params":{{"_meta":{{"io.modelcontextprotocol/protocolVersion":"{v}"}}}}}}"#
+        )
+    };
+    // (body, expected status on main, whether the upstream gets it)
+    let cases: Vec<(String, u16, bool)> = vec![
+        (r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.into(), 200, true),
+        (r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"cursor":"c"}}"#.into(), 200, true),
+        (r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{}}}"#.into(), 200, true),
+        (r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","_meta":{"progressToken":7}}}"#.into(), 200, true),
+        (r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a"}}"#.into(), 200, true),
+        (r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"a","uri":"b"}}"#.into(), 200, true),
+        (r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":{"a":1},"uri":7}}"#.into(), 200, true),
+        (r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a","name":"b"}}"#.into(), 400, false),
+        (r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"_meta":{},"_meta":{}}}"#.into(), 400, false),
+        (meta_version(&big), 400, false),
+        (meta_version("2025-11-25"), 400, false),
+    ];
+    for (body, status, reaches) in cases {
+        let none = legacy_outcome(None, &body).await;
+        let legacy = legacy_outcome(Some(Era::Legacy), &body).await;
+        assert_eq!(none, legacy, "no era and era legacy differ: {:.120}", body);
+        assert_eq!(none.0, status, "{:.120}", body);
+        assert_eq!(none.2.is_some(), reaches, "{:.120}", body);
+        if reaches {
+            assert_eq!(none.2.as_deref(), Some(body.as_bytes()), "byte for byte");
+        }
+    }
+}
