@@ -1,7 +1,7 @@
 # Lodeline Proxy P1 capability / 지원 표
 
 2026-10-10 · PX-004 산출물 · AC-15의 시험 기준 · 2026-11-26 관찰 주석 추가(origin/main 60b194dc) · 2026-11-28 헤더·batch 거절 계약 확정(소유자 결정 Q10).
-이 표는 "광고하거나 조용히 버리지 않는다"는 PX-004의 공개 표이며, 의도한 동작(decided)과 이 구현에서 관찰한 동작(`관찰` 주석, 시험 이름 포함)을 함께 적는다. **decided는 계약·결정 수준이며 vendor client로 측정한 것이 아니다.** vendor client를 proxy 경유로 측정한 기록은 3절의 세 행뿐이며 각각 1회 실행이다. 결정되지 않은 항목은 undecided나 [OPEN]으로 남기며 추정하지 않는다.
+이 표는 "광고하거나 조용히 버리지 않는다"는 PX-004의 공개 표이며, 의도한 동작(decided)과 이 구현에서 관찰한 동작(`관찰` 주석, 시험 이름 포함)을 함께 적는다. **decided는 계약·결정 수준이며 vendor client로 측정한 것이 아니다.** vendor client를 proxy 경유로 측정한 기록은 3절의 세 행과, 2026-12-10에 connect와 list만 측정한 1a절의 client 세 행뿐이다. 결정되지 않은 항목은 undecided나 [OPEN]으로 남기며 추정하지 않는다.
 undecided 행이 남아 있으면 AC-15와 P1 완료 정의를 통과할 수 없다([spec.md](spec.md) AC-15). 이 표에는 undecided 행도 [OPEN] 항목도 없다(2026-11-28 소유자 결정 Q10으로 마지막 [OPEN] 네 곳을 닫았다).
 AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(소유자 판단이며 spec 변경이 아니다). 남은 이유는 [validation.md](validation.md)의 AC-15 행에 있다.
 
@@ -9,7 +9,7 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 
 | 라벨 | 의미 |
 |---|---|
-| measured | 실제 client 또는 fixture로 측정한 사실. 측정 대상(fixture/proxy)을 함께 적는다. 이 표의 client 측정은 fixture 대상이고, vendor client를 proxy 경유로 측정한 기록은 3절의 Claude Code 2.1.332, Codex 0.172.0, Cursor agent 2026.11.22 행뿐이다(fixture upstream, macOS arm64, 각 1회 실행) |
+| measured | 실제 client 또는 fixture로 측정한 사실. 측정 대상(fixture/proxy)을 함께 적는다. 이 표의 client 측정은 fixture 대상이고, vendor client를 proxy 경유로 측정한 기록은 3절의 Claude Code 2.1.332, Codex 0.172.0, Cursor agent 2026.11.22 행(fixture upstream, macOS arm64, 각 1회 실행)과 1a절의 2026-12-10 행(connect and list only)뿐이다 |
 | documented | 공식 문서·명세 열람. 측정하지 않았다 |
 | decided | [decisions.md](decisions.md)·[contracts](contracts/README.md)에서 확정한 P1 동작. 라벨의 뜻은 구현 전과 같다. 이 구현에서 관찰한 결과는 행의 `관찰` 주석에 따로 적는다 |
 | unverified | 시험하지 않았다 |
