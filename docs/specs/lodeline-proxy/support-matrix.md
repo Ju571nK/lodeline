@@ -46,9 +46,9 @@ AC-15는 행별 증명이 끝나지 않았으므로 부분 충족으로 본다(�
 | `server/discover` | 그대로 중계, `cacheScope`·`ttlMs` 불변 | decided (planned) | N4b 5. Method vocabulary에 새 값 없음(method `unknown`) |
 | `subscriptions/listen` | 고정 오류(HTTP 404 `-32601`)로 거절, unsupported로 기록 | decided (planned) | 소유자 결정 6. N4b 7 |
 | tasks | modern route에서도 미지원(`tasks/*` 거절) | decided (planned) | 소유자 결정 7. N4b 7 |
-| MRTR `input_required` | 중계. completion은 `unknown`/`sent`, 재시도는 별도 invocation | decided (planned) | 소유자 결정 7. N4b 8 |
-| 연결 끊김 | 취소로 본다. upstream 요청을 닫고 `unknown`/`sent`(cause client gone)로 기록. `cancel_requested`는 없다 | decided (planned) | N4b 6. 명세: 스트림을 닫는 것이 취소(documented) |
-| SSE 응답 헤더 | `X-Accel-Buffering: no` | decided (planned) | 5.3a. 명세의 SHOULD(documented), proxy가 직접 설정하는 것은 추론 |
+| MRTR `input_required` | 중계. completion은 `unknown`/`sent`, 재시도는 별도 invocation | implemented (tests only, no real client) | 소유자 결정 7. N4b 8 |
+| 연결 끊김 | 취소로 본다. upstream 요청을 닫고 `unknown`/`sent`(cause client gone)로 기록. `cancel_requested`는 없다 | implemented (tests only, no real client) | N4b 6. 명세: 스트림을 닫는 것이 취소(documented) |
+| SSE 응답 헤더 | `X-Accel-Buffering: no` | implemented (tests only, no real client) | 5.3a. 명세의 SHOULD(documented), proxy가 직접 설정하는 것은 추론 |
 | route health | `modern` route는 relay한 `server/discover` 응답으로 판정(S6). `dual`은 `initialize` 판정을 유지하고 discover 판정을 더한다 | implemented (tests only, no real client) | N4b 9. proxy가 직접 보내는 probe는 없다 |
 | event·registry 값 | `protocol_version`에 `2026-07-28` 추가. 서버·콘솔이 먼저 받는다. 옛 서버는 그 start를 422로 거절한다 | decided; the server accepts it (tests in `crates/lodeline-server/tests/proxy_ingest_e2e.rs`, S2 and S3); a proxy emits it for a call on the modern path of a `modern` or `dual` route (slice S4, tests in `crates/lodeline-proxy/src/invocation_sink.rs` and `crates/lodeline-proxy-e2e/tests/server_proxy_modern_e2e.rs`) | N4b 10 |
 | Claude Code | 2026-07-28을 먼저 시도하고 400 뒤 `initialize`로 대체한다고 changelog에 있다 | documented | 2026-12-08 changelog 조사. 이 proxy 경유 modern 시험은 없다(not run) |
