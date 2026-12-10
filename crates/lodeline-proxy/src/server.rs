@@ -76,6 +76,7 @@ use crate::lifecycle::{drain, DrainOutcome};
 use crate::limits::Limits;
 use crate::mcp::cancel::{CancelKey, CancelOutcome, CancelRegistry, CancelScope};
 use crate::mcp::classify::{self, HeaderVersion, Message, NotificationInfo, Refusal, RefusalKind};
+use crate::mcp::discover::DiscoverVerdict;
 use crate::mcp::initialize::{InitGate, InitVerdict};
 use crate::mcp::modern;
 use crate::mcp::observation::{
@@ -916,6 +917,43 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
                 t0,
                 registration,
             );
+            let is_discover = info.method == McpMethod::Unknown
+                && facts
+                    .as_ref()
+                    .is_some_and(|f| f.method.as_deref() == Some("server/discover"));
+            if is_discover {
+                // Item 9: the relayed answer to a modern `server/discover`
+                // marks the route the way an `initialize` answer does.
+                let (health, rid, binding) = (
+                    sh.health.clone(),
+                    route.id.as_str().to_string(),
+                    route.binding().clone(),
+                );
+                let upstream_id = route.scope().map(|s| s.upstream_id.clone());
+                c.on_discover(Box::new(move |verdict| {
+                    let reason = match verdict {
+                        DiscoverVerdict::Supported => return,
+                        DiscoverVerdict::VersionUnsupported => {
+                            RouteReason::UpstreamVersionUnsupported
+                        }
+                        DiscoverVerdict::CapabilityUnsupported => {
+                            RouteReason::UpstreamCapabilityUnsupported
+                        }
+                        DiscoverVerdict::Unreadable => RouteReason::UpstreamInitializeUnreadable,
+                    };
+                    if let Some(u) = upstream_id {
+                        health.mark(
+                            &rid,
+                            &binding,
+                            &u,
+                            Mark {
+                                state: RouteState::Unsupported,
+                                reason,
+                            },
+                        );
+                    }
+                }));
+            }
             if info.method == McpMethod::ToolsCall {
                 // N10 ii: a task handle marks the route degraded.
                 let (health, rid, binding) = (
@@ -1197,6 +1235,12 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
         lim.max_call_response_bytes
     };
     if init_id.is_none() && content_length(&rparts.headers).is_some_and(|n| n > declared_cap) {
+        if status.is_success() {
+            // A discover answer over the bound is not readable within it.
+            if let Some(c) = ctx.as_mut() {
+                c.judge_discover(DiscoverVerdict::Unreadable);
+            }
+        }
         bail!(
             fixed(StatusCode::BAD_GATEWAY, "upstream_response_too_large"),
             sent(Cause::ResponseTooLarge)
@@ -1320,12 +1364,15 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
     }
     .min(lim.inventory_max_bytes);
     let tracker = ctx.take().map(|c| {
+        let discover = c.is_discover();
         ResponseTracker::new(
             c,
             track_mode,
             status.as_u16(),
             CaptureLimits {
-                max_bytes: page_cap as usize,
+                // A discover answer is judged within the response bound, as an
+                // `initialize` answer is; a `tools/list` page keeps its own.
+                max_bytes: if discover { declared_cap } else { page_cap } as usize,
                 max_tools: lim.inventory_max_tools as usize,
             },
         )

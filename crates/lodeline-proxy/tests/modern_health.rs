@@ -45,7 +45,7 @@ impl ObservationSink for Rec {
     }
 }
 
-fn scoped(dir: &std::path::Path, up: &Up, era: Era) -> RouteTable {
+fn scoped(dir: &std::path::Path, up: &Up, era: Era, lim: &Limits) -> RouteTable {
     let secret = dir.join("secret");
     std::fs::write(&secret, "UPSTREAM-SECRET-VALUE\n").unwrap();
     std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -76,7 +76,7 @@ fn scoped(dir: &std::path::Path, up: &Up, era: Era) -> RouteTable {
             }),
         }],
         &creds,
-        &limits(),
+        lim,
     )
     .unwrap()
 }
@@ -92,7 +92,7 @@ struct Run {
 async fn run(up: &Up, era: Era, lim: Limits) -> Run {
     let dir = tempfile::tempdir().unwrap();
     let handle = TableHandle::new();
-    handle.set(Some(scoped(dir.path(), up, era)));
+    handle.set(Some(scoped(dir.path(), up, era, &lim)));
     let rec = Arc::new(Rec::default());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

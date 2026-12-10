@@ -8,7 +8,15 @@
 //! | `initialize` answered with a revision outside the allowlist | `unsupported` | `upstream_version_unsupported` |
 //! | `initialize` answered with `tasks` or `resources.subscribe = true` | `unsupported` | `upstream_capability_unsupported` |
 //! | `initialize` answer unreadable within the bound or timeout | `unsupported` | `upstream_initialize_unreadable` |
+//! | a modern `server/discover` answered without `2026-07-28` in `supportedVersions` (S6) | `unsupported` | `upstream_version_unsupported` |
+//! | a modern `server/discover` answered with the tasks extension (S6) | `unsupported` | `upstream_capability_unsupported` |
+//! | a modern `server/discover` answer unreadable within the bound or timeout (S6) | `unsupported` | `upstream_initialize_unreadable` |
 //! | a `tools/call` answered with a task handle (N10 ii) | `degraded` | `task_augmentation_unsupported` |
+//!
+//! Nothing probes the upstream: every row is the verdict on an answer the relay
+//! carried for a client. A `modern` route is judged by `server/discover` alone,
+//! a `dual` route by both `initialize` and `server/discover`, a `legacy` route
+//! never reads a discover answer.
 //!
 //! A mark belongs to the route's [`Binding`] (upstream endpoint, credential and
 //! scope), not to a config revision: a revision that changes only limits keeps
