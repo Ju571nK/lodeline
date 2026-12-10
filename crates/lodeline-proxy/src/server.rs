@@ -60,6 +60,7 @@ use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::GracefulShutdown;
+use lodeline_proxy_api::config::Era;
 use lodeline_proxy_api::Id;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
@@ -76,6 +77,7 @@ use crate::limits::Limits;
 use crate::mcp::cancel::{CancelKey, CancelOutcome, CancelRegistry, CancelScope};
 use crate::mcp::classify::{self, HeaderVersion, Message, NotificationInfo, Refusal, RefusalKind};
 use crate::mcp::initialize::{InitGate, InitVerdict};
+use crate::mcp::modern;
 use crate::mcp::observation::{
     AuditContext, CallRef, CancelDisposition, CancelObserved, Cause, Delivery, Method as McpMethod,
     NoopSink, Observation, ObservationSink, Outcome, RequestRefused, RequestStarted, StartVerdict,
@@ -578,14 +580,27 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
     if !origin_ok(route, &parts.headers) {
         return fixed(StatusCode::FORBIDDEN, "forbidden");
     }
+    let era = route.era();
     let is_delete = parts.method == Method::DELETE;
-    if parts.method != Method::POST && !is_delete {
+    // A `modern` route has no session to end, so DELETE is refused like GET. On
+    // a `dual` route a DELETE has no body to read an era from, so it is a legacy
+    // session end (control-plane.md 5.3a).
+    if parts.method != Method::POST && !(is_delete && era != Era::Modern) {
         // GET SSE is a fixed 405 after auth with no upstream contact and no
         // resumption (decisions.md "P1 기능 범위"). Every other method is 405
         // as well.
+        let allow = match era {
+            Era::Legacy => "POST, DELETE",
+            Era::Modern => "POST",
+            // A request with a modern version header names the modern table.
+            Era::Dual if HeaderVersion::from_headers(&parts.headers) == HeaderVersion::Modern => {
+                "POST"
+            }
+            Era::Dual => "POST, DELETE",
+        };
         let mut r = fixed(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
         r.headers_mut()
-            .insert(header::ALLOW, HeaderValue::from_static("POST, DELETE"));
+            .insert(header::ALLOW, HeaderValue::from_static(allow));
         return r;
     }
 
@@ -593,7 +608,9 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
     // the message is known: an initialize carrying any id is refused without a
     // lookup (the same 400 for an own, foreign or unknown id).
     let presented = Presented::from_request(&parts.headers);
-    if presented == Presented::Duplicate {
+    // A route that serves the modern path judges this header once the era of the
+    // request is known: a modern request ignores it.
+    if presented == Presented::Duplicate && era == Era::Legacy {
         return empty(StatusCode::BAD_REQUEST);
     }
     let lookup = |wire: &[u8]| {
@@ -687,21 +704,112 @@ async fn handle_inner(req: Request<Incoming>, sh: &Arc<Shared>) -> Response<Resp
     // `request_body` itself, untouched. The version header is judged here only
     // for B1 (an unknown value is modern); the m5 rule below needs the session.
     let header_version = HeaderVersion::from_headers(&parts.headers);
-    let mut message = classify::classify(
-        &request_body,
-        if header_version == HeaderVersion::Modern {
-            HeaderVersion::Modern
-        } else {
-            HeaderVersion::Current
-        },
-    );
-    let modern = matches!(&message, Message::Refused(r) if r.kind == RefusalKind::ModernRequest);
+    let legacy_message = || {
+        classify::classify(
+            &request_body,
+            if header_version == HeaderVersion::Modern {
+                HeaderVersion::Modern
+            } else {
+                HeaderVersion::Current
+            },
+        )
+    };
+    let is_b1 =
+        |m: &Message| matches!(m, Message::Refused(r) if r.kind == RefusalKind::ModernRequest);
+    // The era of this request: a `legacy` route never reads a request as modern,
+    // a `modern` route always does, and a `dual` route does when the request
+    // carries any of the markers that B1 refuses on a legacy route.
+    let (mut message, facts) = match era {
+        Era::Legacy => (legacy_message(), None),
+        Era::Modern => {
+            let (m, f) = classify::classify_modern(&request_body);
+            (m, Some(f))
+        }
+        Era::Dual => {
+            let m = legacy_message();
+            if is_b1(&m) {
+                let (m, f) = classify::classify_modern(&request_body);
+                (m, Some(f))
+            } else {
+                (m, None)
+            }
+        }
+    };
+    let on_modern = facts.is_some();
+    call.modern = on_modern;
+    if !on_modern && presented == Presented::Duplicate {
+        return empty(StatusCode::BAD_REQUEST);
+    }
+    // Steps 7 to 9 (contracts README "Modern-era routes", item 2): the headers
+    // against the body, before the policy step and before dispatch. A shape
+    // error of step 6 is answered as it is.
+    if let Some(facts) = &facts {
+        let shape_error = matches!(
+            &message,
+            Message::Refused(r) if matches!(
+                r.kind,
+                RefusalKind::Parse | RefusalKind::InvalidRequest | RefusalKind::Batch
+            )
+        );
+        if !shape_error {
+            let refusal = match modern::check(
+                &parts.headers,
+                facts,
+                sh.limits.max_header_bytes as usize,
+            ) {
+                Err(modern::Failure::Header(_)) => Some((
+                    RefusalKind::ModernHeader,
+                    modern::ErrorKind::HeaderMismatch,
+                    None,
+                )),
+                Err(modern::Failure::Version(v)) => Some((
+                    RefusalKind::ModernVersion,
+                    modern::ErrorKind::UnsupportedVersion,
+                    Some(v),
+                )),
+                // There is no `initialize` on the modern path: it would need a
+                // session.
+                Ok(()) if matches!(&message, Message::Request(i) if i.method == McpMethod::Initialize) => {
+                    Some((
+                        RefusalKind::ModernHeader,
+                        modern::ErrorKind::HeaderMismatch,
+                        None,
+                    ))
+                }
+                Ok(()) => None,
+            };
+            if let Some((kind, error, requested)) = refusal {
+                let id = match &message {
+                    Message::Request(i) => Some(i.id.clone()),
+                    Message::Refused(r) => r.id.clone(),
+                    _ => None,
+                };
+                let body = modern::error_body(error, id.as_ref(), era, requested.as_deref());
+                let resp = json_response(StatusCode::BAD_REQUEST, body);
+                let refusal = Refusal {
+                    kind,
+                    id,
+                    method: McpMethod::Unknown,
+                    tool: ToolField::NotApplicable,
+                };
+                return refuse_with(
+                    sh,
+                    call,
+                    refusal,
+                    resp,
+                    request_body.len() as u64,
+                    received_at,
+                );
+            }
+        }
+    }
+    let modern = !on_modern && is_b1(&message);
     let is_initialize =
         matches!(&message, Message::Request(i) if i.method == McpMethod::Initialize);
     // Session rules (t13d-t12b2.md). B1 keeps its audit with or without one.
     let mut reservation: Option<Reservation> = None;
     let mut active: Option<ActiveCall> = None;
-    if !modern {
+    if !modern && !on_modern {
         match (is_initialize, presented) {
             // An initialize never joins an existing session.
             (true, Presented::One(_)) => return empty(StatusCode::BAD_REQUEST),
@@ -1455,6 +1563,11 @@ fn jsonrpc_error(
         "{{\"jsonrpc\":\"2.0\",\"id\":{},\"error\":{{\"code\":{code},\"message\":\"{message}\"}}}}",
         id.map(|i| i.raw()).unwrap_or("null")
     );
+    json_response(status, body)
+}
+
+/// A JSON body the proxy wrote itself, with the fixed answer headers.
+fn json_response(status: StatusCode, body: String) -> Response<RespBody> {
     let mut r = Response::new(boxed_full(Bytes::from(body)));
     *r.status_mut() = status;
     let h = r.headers_mut();
@@ -1472,16 +1585,26 @@ fn jsonrpc_error(
 /// The client-visible answer to a refusal. Upstream is never contacted.
 ///
 /// - modern-era request, legacy version header: HTTP 400, empty body (B1).
-/// - `tasks/*`, `resources/(un)subscribe`: JSON-RPC `-32601`, HTTP 200.
+/// - `tasks/*`, `resources/(un)subscribe`: JSON-RPC `-32601`, HTTP 200. On the
+///   modern path `tasks/*` and `subscriptions/listen` are `-32601` with HTTP 404.
 /// - unparseable tool name: JSON-RPC `-32602`, HTTP 200.
 /// - batch, malformed JSON-RPC, a method-less notification refusal: HTTP 400
 ///   with a JSON-RPC `-32700`/`-32600` error and `"id":null`.
 // The batch shape is fixed by the contract (owner decision Q10, 2026-11-28):
 // the JSON-RPC 2.0 Invalid Request shape over HTTP 400, null id, no `data`.
 // `batch_refusal_is_a_fixed_invalid_request` pins it.
-fn refusal_response(r: &Refusal) -> Response<RespBody> {
+fn refusal_response(r: &Refusal, modern: bool) -> Response<RespBody> {
     let bad = StatusCode::BAD_REQUEST;
     match r.kind {
+        RefusalKind::TasksMethod | RefusalKind::SubscriptionsListen if modern => {
+            let body = modern::error_body(
+                modern::ErrorKind::MethodNotFound,
+                r.id.as_ref(),
+                Era::Modern,
+                None,
+            );
+            json_response(StatusCode::NOT_FOUND, body)
+        }
         RefusalKind::ModernRequest | RefusalKind::VersionHeader => empty(bad),
         RefusalKind::Parse => jsonrpc_error(None, -32700, "Parse error", bad),
         // The id is echoed when one was read (batches and unparseable bodies
@@ -1498,6 +1621,8 @@ fn refusal_response(r: &Refusal) -> Response<RespBody> {
             jsonrpc_error(r.id.as_ref(), -32602, "Invalid params", StatusCode::OK)
         }
         RefusalKind::RequestTooLarge => fixed(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large"),
+        // The modern-path answers that name the route's era and the requested
+        // value are built where both are known (`handle_inner`).
         RefusalKind::ModernHeader
         | RefusalKind::ModernVersion
         | RefusalKind::SubscriptionsListen => empty(bad),
@@ -1511,7 +1636,19 @@ fn refuse(
     request_bytes: u64,
     received_at: SystemTime,
 ) -> Response<RespBody> {
-    let resp = refusal_response(&r);
+    let resp = refusal_response(&r, call.modern);
+    refuse_with(sh, call, r, resp, request_bytes, received_at)
+}
+
+/// [`refuse`] with the answer already built.
+fn refuse_with(
+    sh: &Shared,
+    call: CallRef,
+    r: Refusal,
+    resp: Response<RespBody>,
+    request_bytes: u64,
+    received_at: SystemTime,
+) -> Response<RespBody> {
     sh.sink.observe(Observation::Refused(RequestRefused {
         call,
         reason: r.kind,

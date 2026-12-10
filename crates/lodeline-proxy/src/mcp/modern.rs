@@ -71,25 +71,178 @@ pub enum Failure {
     Version(String),
 }
 
-/// Steps 7 to 9 of the check order: `MCP-Protocol-Version`, `Mcp-Method`,
-/// `Mcp-Name`. `max_name_bytes` bounds a decoded `Mcp-Name`.
-pub fn check(
-    _headers: &HeaderMap,
-    _facts: &ModernFacts,
-    _max_name_bytes: usize,
-) -> Result<(), Failure> {
-    Ok(())
+/// The one value of header `name`, trimmed of spaces and tabs. `None` when the
+/// header is absent, repeated or not visible ASCII.
+fn single<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut it = h.get_all(name).iter();
+    let v = it.next()?;
+    if it.next().is_some() {
+        return None;
+    }
+    v.to_str().ok().map(trim_ws)
 }
 
-/// Standard Base64 with padding.
-pub fn base64_decode(_s: &str) -> Option<Vec<u8>> {
-    None
+fn trim_ws(s: &str) -> &str {
+    s.trim_matches(|c| c == ' ' || c == '\t')
 }
+
+/// `YYYY-MM-DD`: ten ASCII bytes.
+fn is_date_shaped(v: &str) -> bool {
+    let b = v.as_bytes();
+    b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
+}
+
+/// Steps 7 to 9 of the check order: `MCP-Protocol-Version`, `Mcp-Method`,
+/// `Mcp-Name`. `max_name_bytes` bounds a decoded `Mcp-Name`.
+pub fn check(headers: &HeaderMap, f: &ModernFacts, max_name_bytes: usize) -> Result<(), Failure> {
+    let version_failed = Failure::Header(Step::Version);
+    let version = single(headers, "mcp-protocol-version").ok_or(version_failed.clone())?;
+    match (&f.meta_version, f.kind) {
+        (MetaVersion::Str(m), _) if m == version => {}
+        // A notification or a client response need not carry `_meta`: the
+        // header alone is its marker, and it must be the served revision.
+        (MetaVersion::Absent, MessageKind::Notification | MessageKind::Response)
+            if version == MODERN_VERSION => {}
+        _ => return Err(version_failed),
+    }
+    if version != MODERN_VERSION {
+        return Err(if is_date_shaped(version) {
+            Failure::Version(version.to_string())
+        } else {
+            version_failed
+        });
+    }
+
+    let method_failed = Failure::Header(Step::Method);
+    match f.kind {
+        MessageKind::Request => {
+            let m = single(headers, "mcp-method").ok_or(method_failed.clone())?;
+            if f.method.as_deref() != Some(m) {
+                return Err(method_failed);
+            }
+        }
+        MessageKind::Notification if headers.contains_key("mcp-method") => {
+            let m = single(headers, "mcp-method").ok_or(method_failed.clone())?;
+            if f.method.as_deref() != Some(m) {
+                return Err(method_failed);
+            }
+        }
+        MessageKind::Notification | MessageKind::Response => {}
+    }
+
+    if f.kind != MessageKind::Request {
+        return Ok(());
+    }
+    let want = match f.method.as_deref() {
+        Some("tools/call" | "prompts/get") => &f.name,
+        Some("resources/read") => &f.uri,
+        _ => return Ok(()),
+    };
+    let name_failed = Failure::Header(Step::Name);
+    let BodyValue::Str(want) = want else {
+        return Err(name_failed);
+    };
+    let mut values = headers.get_all("mcp-name").iter();
+    let (Some(v), None) = (values.next(), values.next()) else {
+        return Err(name_failed);
+    };
+    match decode_name(v.as_bytes(), max_name_bytes) {
+        Some(got) if got == *want => Ok(()),
+        _ => Err(name_failed),
+    }
+}
+
+const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn sextet(c: u8) -> Option<u8> {
+    ALPHABET.iter().position(|a| *a == c).map(|i| i as u8)
+}
+
+/// Standard Base64 with padding. A value the encoder would not produce (wrong
+/// length, padding inside, set bits after the data) is `None`.
+pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    if b.len() & 3 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(b.len() / 4 * 3);
+    let chunks = b.len() / 4;
+    for (i, chunk) in b.chunks(4).enumerate() {
+        let pad = chunk.iter().rev().take_while(|c| **c == b'=').count();
+        if pad > 2 || (pad > 0 && i + 1 != chunks) {
+            return None;
+        }
+        let mut v = [0u8; 4];
+        for (j, c) in chunk[..4 - pad].iter().enumerate() {
+            v[j] = sextet(*c)?;
+        }
+        out.push(v[0] << 2 | v[1] >> 4);
+        match pad {
+            0 => {
+                out.push(v[1] << 4 | v[2] >> 2);
+                out.push(v[2] << 6 | v[3]);
+            }
+            1 => {
+                if v[2] & 0b11 != 0 {
+                    return None;
+                }
+                out.push(v[1] << 4 | v[2] >> 2);
+            }
+            _ => {
+                if v[1] & 0b1111 != 0 {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+const SENTINEL_OPEN: &[u8] = b"=?base64?";
+const SENTINEL_CLOSE: &[u8] = b"?=";
 
 /// The value of an `Mcp-Name` header: the sentinel decoded, anything else as
 /// it is. `None` is a mismatch.
-pub fn decode_name(_value: &[u8], _max_bytes: usize) -> Option<String> {
-    None
+pub fn decode_name(value: &[u8], max_bytes: usize) -> Option<String> {
+    let value = value.trim_ascii_matches();
+    let sentinel = value.len() >= SENTINEL_OPEN.len() + SENTINEL_CLOSE.len()
+        && value.starts_with(SENTINEL_OPEN)
+        && value.ends_with(SENTINEL_CLOSE);
+    if sentinel {
+        let inner = &value[SENTINEL_OPEN.len()..value.len() - SENTINEL_CLOSE.len()];
+        let decoded = base64_decode(std::str::from_utf8(inner).ok()?)?;
+        if decoded.len() > max_bytes {
+            return None;
+        }
+        return String::from_utf8(decoded).ok();
+    }
+    value
+        .iter()
+        .all(|c| matches!(c, 0x20 | 0x09 | 0x21..=0x7e))
+        .then(|| String::from_utf8_lossy(value).into_owned())
+}
+
+trait TrimWs {
+    fn trim_ascii_matches(&self) -> &[u8];
+}
+
+impl TrimWs for [u8] {
+    fn trim_ascii_matches(&self) -> &[u8] {
+        let is_ws = |c: &u8| *c == b' ' || *c == b'\t';
+        let start = self.iter().position(|c| !is_ws(c)).unwrap_or(self.len());
+        let end = self
+            .iter()
+            .rposition(|c| !is_ws(c))
+            .map_or(start, |i| i + 1);
+        &self[start..end]
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,12 +255,40 @@ pub enum ErrorKind {
 /// The fixed JSON-RPC error body of item 4. `requested` is read only by
 /// [`ErrorKind::UnsupportedVersion`].
 pub fn error_body(
-    _kind: ErrorKind,
-    _id: Option<&RequestId>,
-    _era: Era,
-    _requested: Option<&str>,
+    kind: ErrorKind,
+    id: Option<&RequestId>,
+    era: Era,
+    requested: Option<&str>,
 ) -> String {
-    String::new()
+    let id = id.map_or("null", RequestId::raw);
+    let dual = era == Era::Dual;
+    match kind {
+        ErrorKind::HeaderMismatch => {
+            let served = if dual {
+                "versions 2026-07-28 and 2025-11-25"
+            } else {
+                "version 2026-07-28"
+            };
+            format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32020,"message":"Header mismatch (this endpoint serves MCP protocol {served})"}}}}"#
+            )
+        }
+        ErrorKind::UnsupportedVersion => {
+            let supported = if dual {
+                r#"["2026-07-28","2025-11-25"]"#
+            } else {
+                r#"["2026-07-28"]"#
+            };
+            let requested =
+                serde_json::to_string(requested.unwrap_or_default()).expect("a str serializes");
+            format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32022,"message":"Unsupported protocol version","data":{{"supported":{supported},"requested":{requested}}}}}}}"#
+            )
+        }
+        ErrorKind::MethodNotFound => format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32601,"message":"Method not found"}}}}"#
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -325,7 +506,7 @@ mod tests {
         // Other methods: a missing or wrong Mcp-Name is not read.
         let mut h = with(ver, "mcp-method", b"tools/list");
         assert_eq!(run(&h, &facts("tools/list")), Ok(()));
-        h.insert("mcp-name", HeaderValue::from_static("junk\u{7f}"));
+        h.insert("mcp-name", HeaderValue::from_bytes(b"junk\xff").unwrap());
         assert_eq!(run(&h, &facts("tools/list")), Ok(()));
     }
 

@@ -317,9 +317,14 @@ fn event_method(m: Method) -> EventMethod {
     }
 }
 
-/// `2025-11-25` only inside an established session, never for `initialize`.
+/// `2025-11-25` only inside an established session, `2026-07-28` for a call of
+/// the modern path (which has no session), never for `initialize`.
 fn protocol_of(call: &CallRef, method: Method) -> ProtocolVersion {
-    if method != Method::Initialize && call.session.is_some() {
+    if method == Method::Initialize {
+        ProtocolVersion::Unknown
+    } else if call.modern {
+        ProtocolVersion::V2026_07_28
+    } else if call.session.is_some() {
         ProtocolVersion::V2025_11_25
     } else {
         ProtocolVersion::Unknown
@@ -328,7 +333,12 @@ fn protocol_of(call: &CallRef, method: Method) -> ProtocolVersion {
 
 fn scope_key(proxy_id: &Id, call: &CallRef) -> Option<ScopeKey> {
     let s = call.scope.as_deref()?;
-    Some(ScopeKey::live(
+    let live = if call.modern {
+        ScopeKey::live_modern
+    } else {
+        ScopeKey::live
+    };
+    Some(live(
         proxy_id.as_str(),
         &s.upstream_id,
         &s.credential_scope_id,
@@ -393,6 +403,7 @@ fn refusal_reason(k: RefusalKind) -> Option<CompletionReason> {
     match k {
         RefusalKind::ModernRequest => Some(CompletionReason::ModernRequestUnsupported),
         RefusalKind::TasksMethod => Some(CompletionReason::TaskAugmentationUnsupported),
+        RefusalKind::SubscriptionsListen => Some(CompletionReason::ModernRequestUnsupported),
         _ => None,
     }
 }
@@ -855,14 +866,21 @@ impl InvocationSink {
             self.shared.note_lost(&invocation_id);
             return;
         };
-        let modern = r.reason == RefusalKind::ModernRequest;
+        let b1 = r.reason == RefusalKind::ModernRequest;
+        // On the modern path nothing is confirmed until the headers passed,
+        // and only an unparseable tool name is refused after that.
+        let unconfirmed = r.call.modern && r.reason != RefusalKind::ToolNameMalformed;
         // B1 and header refusals carry no validated revision.
-        let protocol = if modern || r.reason == RefusalKind::VersionHeader {
+        let protocol = if b1 || unconfirmed || r.reason == RefusalKind::VersionHeader {
             ProtocolVersion::Unknown
         } else {
             protocol_of(&r.call, r.method)
         };
-        let method = if modern { Method::Unknown } else { r.method };
+        let method = if b1 || unconfirmed {
+            Method::Unknown
+        } else {
+            r.method
+        };
         let (tool, name) = match (method, r.tool) {
             (Method::ToolsCall, ToolField::Name(n)) => (None, Some(n)),
             // A tools/call whose name was not (or could not be) parsed.

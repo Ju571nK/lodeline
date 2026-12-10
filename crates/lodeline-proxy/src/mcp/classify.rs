@@ -14,6 +14,8 @@ use serde::de::{self, Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
+use super::modern::{BodyValue, MessageKind, MetaVersion, ModernFacts};
+
 /// The only revision P1 supports (support-matrix §1).
 pub const PROTOCOL_VERSION: &str = "2025-11-25";
 
@@ -306,10 +308,12 @@ impl<'de> Deserialize<'de> for CursorField {
     }
 }
 
-/// `_meta`: only whether it carries the modern protocol key.
+/// `_meta`: whether it carries the modern protocol key, and that key's value
+/// for the modern path's header check.
 #[derive(Default)]
 struct MetaProbe {
     modern: bool,
+    version: MetaVersion,
 }
 
 impl<'de> Deserialize<'de> for MetaProbe {
@@ -321,14 +325,20 @@ impl<'de> Deserialize<'de> for MetaProbe {
                 f.write_str("an object")
             }
             fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<MetaProbe, A::Error> {
-                let mut modern = false;
+                let mut probe = MetaProbe::default();
                 while let Some(k) = m.next_key::<Cow<str>>()? {
                     if k == "io.modelcontextprotocol/protocolVersion" {
-                        modern = true;
+                        // A repeated key never reads as a version: no header equals it.
+                        probe.version = match (probe.modern, m.next_value::<NameField>()?) {
+                            (false, NameField::Str(s)) => MetaVersion::Str(s.into_owned()),
+                            _ => MetaVersion::Other,
+                        };
+                        probe.modern = true;
+                    } else {
+                        m.next_value::<IgnoredAny>()?;
                     }
-                    m.next_value::<IgnoredAny>()?;
                 }
-                Ok(MetaProbe { modern })
+                Ok(probe)
             }
             fn visit_unit<E: de::Error>(self) -> Result<MetaProbe, E> {
                 Ok(MetaProbe::default())
@@ -387,15 +397,8 @@ struct ParamsProbe<'a> {
     meta: MetaProbe,
     #[serde(rename = "requestId", borrow, default)]
     request_id: Option<&'a RawValue>,
-}
-
-/// Classify a body of the modern path: the facts the header checks compare
-/// with the headers come back with the message.
-pub fn classify_modern(body: &[u8]) -> (Message, super::modern::ModernFacts) {
-    (
-        classify(body, HeaderVersion::Current),
-        super::modern::ModernFacts::default(),
-    )
+    #[serde(borrow, default)]
+    uri: Option<NameField<'a>>,
 }
 
 fn first_non_ws(b: &[u8]) -> Option<u8> {
@@ -407,6 +410,26 @@ fn first_non_ws(b: &[u8]) -> Option<u8> {
 /// Order: modern header, batch, syntax/shape, modern body markers, legacy
 /// header on a non-initialize message, `tasks/*` and subscriptions, tool name.
 pub fn classify(body: &[u8], header: HeaderVersion) -> Message {
+    classify_inner(body, header, None)
+}
+
+/// Classify a body of the modern path of a `modern` or `dual` route (contracts
+/// README "Modern-era routes (N4b)"). The modern markers are served, not
+/// refused; `tasks/*` and `subscriptions/listen` are refused; a cancel
+/// notification is relayed like any other (no cancel matching). The facts the
+/// header checks compare with the headers come back with the message.
+pub fn classify_modern(body: &[u8]) -> (Message, ModernFacts) {
+    let mut facts = ModernFacts::default();
+    let message = classify_inner(body, HeaderVersion::Current, Some(&mut facts));
+    (message, facts)
+}
+
+fn classify_inner(
+    body: &[u8],
+    header: HeaderVersion,
+    mut facts: Option<&mut ModernFacts>,
+) -> Message {
+    let modern_path = facts.is_some();
     let refuse = |kind| Message::Refused(Refusal::bare(kind));
     if header == HeaderVersion::Modern {
         return refuse(RefusalKind::ModernRequest);
@@ -445,6 +468,9 @@ pub fn classify(body: &[u8], header: HeaderVersion) -> Message {
         if !is_response {
             return refuse(RefusalKind::InvalidRequest);
         }
+        if let Some(f) = facts.as_deref_mut() {
+            f.kind = MessageKind::Response;
+        }
         if header == HeaderVersion::Legacy {
             return Message::Refused(Refusal::bare(RefusalKind::VersionHeader));
         }
@@ -475,7 +501,25 @@ pub fn classify(body: &[u8], header: HeaderVersion) -> Message {
         // modern".
         return with(RefusalKind::InvalidRequest, ToolField::NotApplicable);
     }
-    if method == "server/discover" || probe.as_ref().is_some_and(|p| p.meta.modern) {
+    if let (Some(f), Some(p)) = (facts, probe.as_ref()) {
+        f.kind = if id.is_some() {
+            MessageKind::Request
+        } else {
+            MessageKind::Notification
+        };
+        f.method = Some(method.to_string());
+        f.meta_version = p.meta.version.clone();
+        let value = |v: &Option<NameField>| match v {
+            None => BodyValue::Absent,
+            Some(NameField::Str(s)) => BodyValue::Str(s.to_string()),
+            Some(NameField::Other(_)) => BodyValue::Other,
+        };
+        f.name = value(&p.name);
+        f.uri = value(&p.uri);
+    }
+    if !modern_path
+        && (method == "server/discover" || probe.as_ref().is_some_and(|p| p.meta.modern))
+    {
         // B1 audit: method and version are both literal `unknown`.
         return Message::Refused(Refusal {
             kind: RefusalKind::ModernRequest,
@@ -490,7 +534,10 @@ pub fn classify(body: &[u8], header: HeaderVersion) -> Message {
     if method.starts_with("tasks/") {
         return with(RefusalKind::TasksMethod, ToolField::NotApplicable);
     }
-    if method == "resources/subscribe" || method == "resources/unsubscribe" {
+    if modern_path && method == "subscriptions/listen" {
+        return with(RefusalKind::SubscriptionsListen, ToolField::NotApplicable);
+    }
+    if !modern_path && (method == "resources/subscribe" || method == "resources/unsubscribe") {
         return with(RefusalKind::ResourcesSubscription, ToolField::NotApplicable);
     }
 
@@ -500,7 +547,7 @@ pub fn classify(body: &[u8], header: HeaderVersion) -> Message {
         if !method.starts_with("notifications/") {
             return with(RefusalKind::InvalidRequest, ToolField::NotApplicable);
         }
-        if method == "notifications/cancelled" {
+        if method == "notifications/cancelled" && !modern_path {
             let target = probe
                 .as_ref()
                 .and_then(|p| p.request_id)

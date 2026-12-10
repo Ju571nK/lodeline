@@ -606,7 +606,7 @@ async fn an_unsupported_version_is_32022_only_for_a_date_that_equals_the_body() 
         assert_eq!(rpc(&r)["error"]["code"], -32020);
         assert_eq!(up.count(), 0);
         let refused = mx.rec.refused();
-        assert_eq!(refused.len(), 7);
+        assert_eq!(refused.len(), 8);
         assert_eq!(
             refused
                 .iter()
