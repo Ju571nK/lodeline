@@ -439,8 +439,7 @@ impl ServerConfig {
         }
     }
 
-    /// Cross-field boot validation. A partial TLS path set is refused first,
-    /// so a missing path never leaves the server on plain HTTP. #194.2: `events_require_cert_host_match`
+    /// Cross-field boot validation. #194.2: `events_require_cert_host_match`
     /// is meaningless over plain HTTP (there is no client cert to match), so
     /// setting it without the full mTLS triple is a refuse-to-start error —
     /// never a silently-ignored gate.
