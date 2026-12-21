@@ -24,6 +24,8 @@ pub enum PersistError {
     },
     #[error("json {0}")]
     Json(serde_json::Error),
+    #[error("host_id is not a single path component")]
+    InvalidHostId,
 }
 
 /// In-memory high-water map. Wrap in a `Mutex` for shared use.
@@ -411,5 +413,32 @@ mod tests {
             .exists());
         assert_eq!(hw.get("alpha"), 1);
         assert_eq!(hw.get("beta"), 1);
+    }
+
+    #[test]
+    fn append_events_refuses_a_host_id_that_is_not_one_component() {
+        let outer = tempfile::tempdir().unwrap();
+        let events_dir = outer.path().join("events");
+        std::fs::create_dir(&events_dir).unwrap();
+        let p = serde_json::json!({});
+        let now = OffsetDateTime::from_unix_timestamp(1_778_500_000).unwrap();
+        let absolute = outer.path().join("abs").to_string_lossy().into_owned();
+        for bad in [
+            "../x", "a/b", "..", ".", "", ".hidden", "a\\b", "a\0b", &absolute,
+        ] {
+            let mut hw = HighWater::default();
+            let batch = [PersistEvent {
+                sequence: 1,
+                payload: &p,
+            }];
+            let r = append_events(&events_dir, bad, &batch, &mut hw, now);
+            assert!(
+                matches!(r, Err(PersistError::InvalidHostId)),
+                "host_id {bad:?} must be refused"
+            );
+            assert_eq!(hw.get(bad), 0, "no high-water entry for {bad:?}");
+        }
+        assert_eq!(std::fs::read_dir(&events_dir).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(outer.path()).unwrap().count(), 1);
     }
 }
