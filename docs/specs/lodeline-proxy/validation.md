@@ -2,7 +2,7 @@
 
 2026-09-27 · verifier/coder · 기준 HEAD `24eddb2` 위에서 작성, `97db268`로 커밋. fixture revision 2025-11-25는 D-01 잠정 지원 revision과 일치(2026-10-10).
 상태: **독립 fixture 준비 검증 완료; protocol 후보는 T-01 대기**.
-Production proxy, 실제 vendor client, server/manager E2E 및 성능 측정은 미실행이다.
+Production proxy와 server/manager E2E는 미실행이다. 실제 vendor client는 fixture upstream 앞의 proxy 경유로 측정했다([support-matrix.md](support-matrix.md) 3절과 1a절). 성능은 2026-12-06 목표 VM 측정 1회가 아래에 있다.
 D-04 한도는 P1 초기 기본값으로 채택했다(2026-10-10, decisions.md "D-02 결정"). 성능 보장이 아니며 측정 후 조정한다. 출시 승인이나 P1 인수 통과 선언이 아니다.
 복구 dispatch에서는 기존 Python 파일을 보존하고 README와 본 문서만 작성했다.
 
