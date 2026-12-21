@@ -635,16 +635,33 @@ Read this before you rely on a record.
 **Protocol versions**
 - A route relays protocol revision 2025-11-25 and answers a request for 2026-07-28
   with an empty 400, unless the operator sets the route's `era` to `modern` or
-  `dual`. No client is proven for `tools/call` against such a route yet, so leave
-  `era` unset in production. Which `era` each client can connect to (measured on
-  2026-12-10 for connect and list only, no `tools/call`):
+  `dual`. Model-driven `tools/call` was measured on 2026-12-21 against a fixture
+  upstream, one run per cell, and the guidance stays the same: leave `era` unset in
+  production. Which `era` each client can use (connect and list measured on
+  2026-12-10; a model turn that calls two tools measured on 2026-12-21):
 
   | Client | `legacy` | `modern` | `dual` |
   |---|---|---|---|
-  | Claude Code 2.1.335 | connects (falls back after the empty 400) | connects | connects |
-  | Cursor CLI 2026.11.22 (sends only legacy requests) | connects | fails | connects |
-  | Codex 0.173.0, default (legacy) | connects | fails | connects |
-  | Codex 0.173.0 with the in-development `mcp_2026_07_28` feature on (sends only modern requests, does not fall back) | fails | connects | connects |
+  | Claude Code 2.1.335 (connect and list), 2.1.346 (tool calls), default negotiation | works (falls back after the empty 400) | works | works |
+  | Cursor CLI 2026.11.22 (sends only legacy requests) | works | refused | works |
+  | Codex 0.173.0 (connect and list) and 0.179.0 (tool calls), default (legacy) | works | refused | works |
+  | Codex 0.173.0 with the in-development `mcp_2026_07_28` feature on (sends only modern requests, does not fall back) | fails | works | works |
+  | Codex 0.179.0 with the `mcp_2026_07_28` feature on (falls back after the empty 400) | works | works | works |
+
+  Claude Code 2.1.346 forced to legacy negotiation (`MCP_PROTOCOL_NEGOTIATION=legacy`)
+  is refused on a `modern` route (its `initialize` gets a 400 and no tool call is
+  made). On `dual` it made both calls; on `legacy` it connected and listed tools
+  without a tool call. Each cell is one run against a fixture
+  upstream, not a support promise.
+
+  The tool-call runs sent two calls per run, `echo` and a would-deny tool, and
+  every call that reached the proxy completed. Not measured: a tool name that
+  needs the Base64 `Mcp-Name` form, an upstream that streams for real, Windows and
+  Linux clients, the Cursor desktop app, and more than one run per cell.
+- When a server fails to connect, a model may call a tool with the same name on
+  another configured server and answer without saying so. In one Cursor run on a
+  `modern` route, the model used the tools of a `dual` route instead. Check the
+  route in the invocation records, not in the client's answer.
 - A client that offers 2025-06-18 works only when the upstream answers
   2025-11-25. An upstream that answers 2025-06-18 gets the session refused: the
   client sees a JSON-RPC error `-32603`, and the proxy ends the upstream session.

@@ -9,7 +9,7 @@
 - **릴리스 배선(2026-11-30).** Linux rpm·deb·tar.gz 릴리스 자산을 만드는 배선이 `release.yml`에 있다(소유자 결정 Q8 A, [decisions.md](decisions.md)). vendor client 측정(Q2)은 2026-11-30에 끝났고([support-matrix.md](support-matrix.md) 3절), 실제 태그는 소유자가 정한다. T-16은 목표 환경 측정이 남아 열려 있다.
 - **P1 상태(2026-11-26, origin/main 60b194dc 기준).** 관찰 경로는 구현되어 있고 시험이 있다. P1 인수는 완료되지 않았다([spec.md](spec.md) "단계별 완료 정의"). PX-012와 PX-014는 부분 구현이다. P2·P3는 구현되어 있지 않다(`crates/lodeline-proxy-api/src/config.rs`의 `Mode`는 `Observe`만 있고 [plan.md](plan.md)의 P2·P3 작업은 모두 미체크).
 - **P2 슬라이스 1 상태(2026-12-02).** 규칙을 기록만 하는 would-deny 경로는 proxy(S3, #834)와 서버(S4, #835)에 구현되어 있고, `lodeline-proxy-e2e`의 `server_proxy_would_deny_e2e.rs`가 실제 서버와 실제 proxy로 PUT에서 조회까지 확인한다. 안내 문서는 [install-proxy.md](../../install-proxy.md) 7.1이다. 콘솔 표시(S5, #837)도 머지됐다. `Mode`는 여전히 `Observe`뿐이고 어떤 호출도 거절하거나 바꾸지 않는다. 규칙별 enforce(슬라이스 2)와 P3는 구현되어 있지 않다.
-- **MCP 2026-07-28 상태(2026-12-11).** proxy는 route의 `era`가 `modern`·`dual`일 때 modern 경로를 처리하고 status에 `era_v1`을 보고한다(S4, 아래 2026-12-10 절). 정책의 확인된 이름(S5), route health(S6), 연결 끊김·SSE 헤더·MRTR(S7)도 구현되어 있다. S2부터 S7까지와 S9a는 머지됐고 v0.26.0에 실렸다. 실제 client 3종의 connect와 list는 2026-12-10에 측정했다(S8a, 아래 2026-12-10 절). 모델이 도는 `tools/call`은 어떤 client로도 측정하지 않았다: 그래서 안내 문서는 운영에서 `era`를 설정하지 말라고 한다.
+- **MCP 2026-07-28 상태(2026-12-11).** proxy는 route의 `era`가 `modern`·`dual`일 때 modern 경로를 처리하고 status에 `era_v1`을 보고한다(S4, 아래 2026-12-10 절). 정책의 확인된 이름(S5), route health(S6), 연결 끊김·SSE 헤더·MRTR(S7)도 구현되어 있다. S2부터 S7까지와 S9a는 머지됐고 v0.26.0에 실렸다. 실제 client 3종의 connect와 list는 2026-12-10에 측정했다(S8a, 아래 2026-12-10 절). 모델이 도는 `tools/call`은 2026-12-21에 세 client로 측정했다(S8b, 아래 2026-12-21 절, fixture upstream, 셀마다 1회). 안내 문서는 여전히 운영에서 `era`를 설정하지 말라고 하며, 이 안내를 바꿀지는 소유자 결정이다.
 - **콘솔.** 읽기 전용 proxy 화면이 있다: 상세 `apps/manager/web/src/components/Proxy/ProxyDetailView.tsx`(경로 `apps/manager/web/src/routes/_authed/proxies/$proxyId.tsx`)와 호출 목록 `apps/manager/web/src/routes/_authed/proxy-invocations/index.tsx`. 콘솔은 proxy를 바꿀 수 없다. 설정 화면(plan.md T-15)과 실제 데이터 end-to-end는 남아 있다. 브라우저 시험은 mock fleet을 쓴다.
 - **실기 측정 범위.** AWS(t4g.small 2대, AL2023 aarch64) 측정은 있고 측정 범위는 아래 2026-11 run 절에 남아 있다. Rocky 9 컨테이너의 rpm 설치 확인은 `.github/workflows/packages.yml`에 정의되어 있으나 이 문서는 실행 결과를 인용하지 않는다. vendor client 3종은 2026-11-30에 macOS에서 proxy 경유로 한 번씩 측정했다([support-matrix.md](support-matrix.md) 3절). 2026-12-02 소유자 결정(Q5 A, Q6 B): 기존 시험 구성(aarch64, AL2023)에서 다시 실행했고, 목표 호스트와 성능 목표는 4 vCPU Rocky 9 호스트를 확보할 때까지 보류하며, 공개 HTTPS run은 지금 하지 않는다. 아직 측정하지 않은 것: D2 공개 HTTPS, 목표 환경(Rocky 9, 4 vCPU, 8 GiB)과 x86_64 하드웨어에서의 [validation.md](validation.md) 성능 목표, proxy SELinux 도메인. 성능 측정 도구와 t4g.small 실측은 아래 `feat/proxy-loadgen` 절. 단일 호스트 패키지 시험은 호스트 사이 경로를 지나지 않았다.
 - **proxy SELinux 도메인(2026-12-08 시험).** `packaging/selinux/`의 `lodeline.te`와 `lodeline.fc`에 `lodeline_proxy_t`가 있고, Rocky Linux 9.9 x86_64에서 Enforcing으로 한 번 시험해 proxy·server AVC 0건을 확인했다(마지막 절 "Enforcing run on Rocky Linux 9.9 x86_64"). 패키지는 모듈을 불러오지 않으므로 모듈 없는 호스트에서는 `unconfined_service_t`로 실행된다. AWS 실기 run I(2026-11-06, AL2023, SELinux Enforcing)는 도메인이 없는 상태에서 AVC 0건을 확인한 것이다. 2026-12-02 소유자 결정(Q7 A)은 첫 릴리스를 unconfined로 내는 것이었고, 이 도메인을 릴리스에 넣을지는 소유자가 정한다.
@@ -68,6 +68,16 @@
 - B1 행과 contracts/README.md N4b의 "빈 400 뒤 `initialize`로 대체" 문장에 측정 결과를 더했다: Claude Code는 대체하고, `mcp_2026_07_28` 기능을 켠 Codex는 대체하지 않아 `legacy` route에 닿지 못한다. 동작 변경은 없다.
 - [install-proxy.md](../../install-proxy.md) 10절에 client별 `era` 표를 더했다. 어떤 client도 `tools/call`로 증명되지 않았으므로 운영에서는 `era`를 정하지 않는 안내를 유지한다.
 - 하지 않은 것: `tools/call` 측정, 로그인이 필요한 시험.
+
+## 2026-12-21 모델이 도는 tools/call 측정 결과를 문서에 반영 (`docs/proxy-modern-tools-call-results`, S9b)
+
+문서만 바꿨다(Rust, schema, 시험 변경 없음). 근거는 S8b의 측정이다: Claude Code 2.1.346, Codex 0.179.0(기본과 `features.mcp_2026_07_28=true`), Cursor CLI 2026.11.22가 로그인한 상태로 모델 한 턴에서 `echo`와 `blocked_echo`를 `legacy`, `modern`, `dual` route에 호출했다(macOS arm64, fixture upstream, 셀마다 1회). 기록 28건이 모두 `success`였고, modern 경로와 `dual` route의 두 era에서 `blocked_echo`는 `would_deny`로 남았다.
+
+- [support-matrix.md](support-matrix.md) 머리말과 1a절의 client 3행에 2026-12-21 결과를 2026-12-10 결과 옆에 더했다. 측정하지 않은 것: `Mcp-Name`의 Base64 형태, 실제로 스트리밍하는 upstream, Cursor 데스크톱 앱, Windows·Linux client, 셀마다 2회 이상.
+- B1 행과 contracts/README.md N4b에 버전별 결과를 나란히 적었다: Codex 0.173.0은 기능을 켜면 빈 400 뒤 `initialize`로 대체하지 않았고, 0.179.0은 대체한다. 이전 측정은 지우지 않았다.
+- [install-proxy.md](../../install-proxy.md) 10절의 client 표에 tool call 결과를 더했다. Cursor CLI와 기본 Codex는 legacy 요청만 보내므로 `era: modern` route가 거절하고 `dual`은 받는다. 서버 연결이 실패하면 모델이 다른 서버의 같은 이름 도구를 말없이 부를 수 있으므로 호출 기록에서 route를 확인하라는 안내를 더했다(Cursor `modern` 실행이 그랬다).
+- 운영에서 `era`를 설정하지 말라는 안내는 그대로 두었다. 바꿀지는 이 PR 밖의 소유자 결정이다.
+- 하지 않은 것: 측정을 다시 하거나 늘리는 일, Codex `exec`의 도구 승인 설정(`default_tools_approval_mode`)을 안내 문서에 적는 일(10절은 client 설정을 다루지 않는다).
 
 ## 2026-12-10 modern 경로의 스트림 (`feat/proxy-modern-streams`, S7)
 
