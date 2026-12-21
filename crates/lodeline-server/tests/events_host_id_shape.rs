@@ -11,7 +11,7 @@ use lodeline_server::fleet_index::FleetIndex;
 use lodeline_server::persist::HighWater;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 
 const EVENT_ID: &str = "00000000-0000-0000-0000-00000000000a";
 
@@ -168,4 +168,70 @@ async fn uuid_hostname_and_machine_id_host_ids_are_still_accepted() {
             "{host_id}: events stored under their own folder"
         );
     }
+}
+
+static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct LogWriter;
+impl std::io::Write for LogWriter {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        LOG.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn init_logging() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let _ = tracing::subscriber::set_global_default(
+            tracing_subscriber::fmt()
+                .with_writer(|| LogWriter)
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .finish(),
+        );
+    });
+}
+
+#[tokio::test]
+async fn a_refused_host_id_is_logged_without_its_value() {
+    use lodeline_server::tls_accept::PeerIdentity;
+    use tower::ServiceExt;
+    init_logging();
+    let root = tempfile::tempdir().unwrap();
+    let app = build_router(state(root.path(), None, false));
+    let host_id = "secret-marker/with space";
+    let peer = Arc::new(PeerIdentity {
+        fingerprint: "feedface".repeat(8),
+        cn: Some("peer-cn-marker".to_string()),
+        ..Default::default()
+    });
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/events")
+                .header("content-type", "application/json")
+                .extension(peer)
+                .body(Body::from(
+                    serde_json::to_vec(&request_body(host_id)).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let log = String::from_utf8_lossy(&LOG.lock().unwrap()).into_owned();
+    let line = log
+        .lines()
+        .find(|l| l.contains("peer-cn-marker"))
+        .unwrap_or_else(|| panic!("no refusal log line in {log:?}"));
+    assert!(line.contains("WARN"), "{line}");
+    assert!(line.contains("host_id_len=24"), "{line}");
+    assert!(line.contains(&"feedface".repeat(8)), "{line}");
+    assert!(!line.contains("secret-marker"), "{line}");
 }
