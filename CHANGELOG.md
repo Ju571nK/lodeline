@@ -12,6 +12,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 ### Changed
 
 - With mTLS on, `events_require_cert_host_match` is now on when the key is absent, so `POST /v1/events` refuses a batch whose `host_id` is not the sending certificate's CN or a SAN DNS name (404 `host_unknown`, nothing written). Plain HTTP is unchanged. Certificates from `/v1/enroll` already match. A hand-made certificate whose CN and SAN DNS names are not the host_id is refused after the upgrade: reissue it with `CN=<host_id>`, or set `events_require_cert_host_match: false` first, which logs a warning at start. Find refused hosts by the log line `events: client cert does not match envelope host_id; rejecting`. See `docs/install-server.md` section 3.7.
+- `lodeline-server` now refuses to start when only one or two of `tls_cert_path`, `tls_key_path` and `client_ca_path` are set, and the error names the missing ones. Set all three for mTLS, or remove all three for plain HTTP.
 
 ## [0.26.0] - 2026-12-10
 
