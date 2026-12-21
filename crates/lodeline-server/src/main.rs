@@ -219,9 +219,9 @@ fn build_state(cfg: &ServerConfig) -> Result<SharedState> {
         audit_head: Mutex::new(audit_head),
         allowlist_path: cfg.host_allowlist_path.clone(),
         enroll,
-        // #194.2 — ServerConfig::load refused to start if this is set
-        // without mTLS, so `true` here implies the mTLS listener (and thus
-        // PeerIdentity injection) is active.
+        // #194.2 — the resolved value is true only with mTLS (an explicit
+        // `true` without it is refused at load), so `true` here implies the
+        // mTLS listener (and thus PeerIdentity injection) is active.
         events_require_cert_host_match: cfg.cert_host_match_required(),
     }))
 }

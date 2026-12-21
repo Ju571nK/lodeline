@@ -363,8 +363,8 @@ pub struct ServerConfig {
     /// client cert to match the envelope `host_id` (subject CN == host_id, or
     /// host_id ∈ SAN DNS). Requires mTLS: the server refuses to start if this
     /// is set without the full TLS triple. Absent ⇒ on when mTLS is on, off
-    /// over plain HTTP; `false` with mTLS is an explicit opt-out. Read it only
-    /// through [`Self::cert_host_match_required`].
+    /// over plain HTTP; `false` with mTLS is an explicit opt-out that logs a
+    /// start-up warning. Read it only through [`Self::cert_host_match_required`].
     #[serde(default)]
     pub events_require_cert_host_match: Option<bool>,
     /// T-11 — Lodeline Proxy identity/registry. Absent ⇒ every proxy route is
@@ -399,13 +399,16 @@ impl ServerConfig {
         })?;
         cfg.validate(path)?;
         cfg.warn_deprecated();
+        cfg.warn_cert_host_match_opt_out();
         Ok(cfg)
     }
 
     /// Effective cert-to-host_id binding for `POST /v1/events`. The parsed
-    /// key is `Option<bool>`; this is the value every reader uses.
+    /// key is `Option<bool>`; this is the value every reader uses. Absent ⇒
+    /// on exactly when mTLS is on.
     pub fn cert_host_match_required(&self) -> bool {
-        self.events_require_cert_host_match.unwrap_or(false)
+        self.events_require_cert_host_match
+            .unwrap_or_else(|| self.mtls_enabled())
     }
 
     /// Effective active-host window: top-level `active_window_days`, else the
@@ -418,6 +421,16 @@ impl ServerConfig {
                     .and_then(|l| l.active_window_days)
             })
             .unwrap_or(DEFAULT_ACTIVE_WINDOW_DAYS)
+    }
+
+    /// One `warn!` when mTLS is on and the binding is switched off on purpose.
+    fn warn_cert_host_match_opt_out(&self) {
+        if self.mtls_enabled() && self.events_require_cert_host_match == Some(false) {
+            tracing::warn!(
+                "config: events_require_cert_host_match is false with mTLS on; any fleet \
+                 certificate can post events for any host_id"
+            );
+        }
     }
 
     /// One `warn!` per deprecated `license:` key that is set.
