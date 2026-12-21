@@ -174,3 +174,60 @@ async fn flag_off_mismatched_peer_is_still_accepted() {
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
 }
+
+const OTHER_HOST: &str = "018f9c1a-0000-7000-8000-0000000000c2";
+
+fn default_state(dir: &std::path::Path, extra_yaml: &str) -> Arc<AppState> {
+    let yaml = format!(
+        "bind: \"127.0.0.1:8443\"\nevents_out_dir: /d/events\npolicy_bundle_path: /d/p.json\n\
+         tls_cert_path: /e/s.crt\ntls_key_path: /e/s.key\nclient_ca_path: /e/ca.pem\n{extra_yaml}"
+    );
+    let cfg: lodeline_server::config::ServerConfig = serde_yaml::from_str(&yaml).unwrap();
+    state(dir, cfg.cert_host_match_required())
+}
+
+#[tokio::test]
+async fn mtls_with_key_absent_binds_events_to_the_certificate_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = default_state(dir.path(), "");
+    let app = build_router(st.clone());
+
+    let (status, body) = post_events_as(
+        &app,
+        &events_request(OTHER_HOST),
+        Some(peer(Some(HOST), &[HOST])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "body={body}");
+    assert_eq!(body["error"], "host_unknown");
+    assert_eq!(st.high_water.lock().unwrap().get(OTHER_HOST), 0);
+    assert!(
+        std::fs::read_dir(dir.path()).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".jsonl")),
+        "a refused post must write no events file"
+    );
+
+    let (status, body) =
+        post_events_as(&app, &events_request(HOST), Some(peer(Some(HOST), &[HOST]))).await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert_eq!(st.high_water.lock().unwrap().get(HOST), 1);
+}
+
+#[tokio::test]
+async fn mtls_with_explicit_false_keeps_the_opt_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = build_router(default_state(
+        dir.path(),
+        "events_require_cert_host_match: false\n",
+    ));
+    let (status, body) = post_events_as(
+        &app,
+        &events_request(OTHER_HOST),
+        Some(peer(Some(HOST), &[HOST])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+}

@@ -222,7 +222,7 @@ fn build_state(cfg: &ServerConfig) -> Result<SharedState> {
         // #194.2 — ServerConfig::load refused to start if this is set
         // without mTLS, so `true` here implies the mTLS listener (and thus
         // PeerIdentity injection) is active.
-        events_require_cert_host_match: cfg.events_require_cert_host_match,
+        events_require_cert_host_match: cfg.cert_host_match_required(),
     }))
 }
 
