@@ -555,11 +555,11 @@ impl ServerConfig {
             }
             if !self.cert_host_match_required() {
                 return Err(bad(
-                    "enroll_listener requires events_require_cert_host_match: true: without it \
-                     any fleet certificate can post events as any host, so one leaked token \
-                     would give a certificate that speaks for the whole fleet. Certificates \
-                     from /v1/enroll already match; reissue hand-made certificates whose CN \
-                     is not the host_id before you set it",
+                    "enroll_listener requires events_require_cert_host_match to be true or \
+                     absent: with false any fleet certificate can post events as any host, so \
+                     one leaked token would give a certificate that speaks for the whole \
+                     fleet. Certificates from /v1/enroll already match; reissue hand-made \
+                     certificates whose CN is not the host_id before you remove the false",
                 ));
             }
         }
