@@ -642,11 +642,16 @@ Read this before you rely on a record.
 
   | Client | `legacy` | `modern` | `dual` |
   |---|---|---|---|
-  | Claude Code 2.1.335 (connect and list), 2.1.346 (tool calls) | works (falls back after the empty 400) | works | works |
+  | Claude Code 2.1.335 (connect and list), 2.1.346 (tool calls), default negotiation | works (falls back after the empty 400) | works | works |
   | Cursor CLI 2026.11.22 (sends only legacy requests) | works | refused | works |
   | Codex 0.173.0 (connect and list) and 0.179.0 (tool calls), default (legacy) | works | refused | works |
   | Codex 0.173.0 with the in-development `mcp_2026_07_28` feature on (sends only modern requests, does not fall back) | fails | works | works |
   | Codex 0.179.0 with the `mcp_2026_07_28` feature on (falls back after the empty 400) | works | works | works |
+
+  Claude Code 2.1.346 forced to legacy negotiation (`MCP_PROTOCOL_NEGOTIATION=legacy`)
+  is refused on a `modern` route (its `initialize` gets a 400 and no tool call is
+  made) and works on `dual` and `legacy`. Each cell is one run against a fixture
+  upstream, not a support promise.
 
   The tool-call runs sent two calls per run, `echo` and a would-deny tool, and
   every call that reached the proxy completed. Not measured: a tool name that
