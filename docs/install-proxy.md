@@ -650,7 +650,8 @@ Read this before you rely on a record.
 
   Claude Code 2.1.346 forced to legacy negotiation (`MCP_PROTOCOL_NEGOTIATION=legacy`)
   is refused on a `modern` route (its `initialize` gets a 400 and no tool call is
-  made) and works on `dual` and `legacy`. Each cell is one run against a fixture
+  made). On `dual` it made both calls; on `legacy` it connected and listed tools
+  without a tool call. Each cell is one run against a fixture
   upstream, not a support promise.
 
   The tool-call runs sent two calls per run, `echo` and a would-deny tool, and
