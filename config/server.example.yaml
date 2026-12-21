@@ -14,6 +14,7 @@ policy_bundle_path: "/var/lib/lodeline-server/signed-policy.json"
 
 # Optional — mTLS. When all three are set the server requires client certs
 # signed by `client_ca_path`. Without these, mTLS is OFF (development only).
+# Set all three or none: a partial set is refused at start.
 # tls_cert_path: "/etc/lodeline/server.crt"
 # tls_key_path: "/etc/lodeline/server.key"
 # client_ca_path: "/etc/lodeline/client-ca.pem"

@@ -439,11 +439,30 @@ impl ServerConfig {
         }
     }
 
-    /// Cross-field boot validation. #194.2: `events_require_cert_host_match`
+    /// Cross-field boot validation. A partial TLS path set is refused first,
+    /// so a missing path never leaves the server on plain HTTP. #194.2: `events_require_cert_host_match`
     /// is meaningless over plain HTTP (there is no client cert to match), so
     /// setting it without the full mTLS triple is a refuse-to-start error —
     /// never a silently-ignored gate.
     fn validate(&self, path: &Path) -> Result<(), ConfigError> {
+        let tls = [
+            ("tls_cert_path", self.tls_cert_path.is_some()),
+            ("tls_key_path", self.tls_key_path.is_some()),
+            ("client_ca_path", self.client_ca_path.is_some()),
+        ];
+        let set: Vec<&str> = tls.iter().filter(|t| t.1).map(|t| t.0).collect();
+        if !set.is_empty() && set.len() < tls.len() {
+            let missing: Vec<&str> = tls.iter().filter(|t| !t.1).map(|t| t.0).collect();
+            return Err(ConfigError::Invalid {
+                path: path.to_path_buf(),
+                reason: format!(
+                    "tls_cert_path, tls_key_path and client_ca_path must be set together \
+                     (set: {}; missing: {}). Set all three for mTLS, or none for plain HTTP",
+                    set.join(", "),
+                    missing.join(", ")
+                ),
+            });
+        }
         if self.events_require_cert_host_match && !self.mtls_enabled() {
             return Err(ConfigError::Invalid {
                 path: path.to_path_buf(),
