@@ -7,6 +7,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+- `POST /v1/events` now refuses a `host_id` that is not one plain folder name (1 to 255 ASCII letters, digits, `.`, `_` or `-`, not starting with `.`) with 400 `invalid_host_id`, before the allowlist check and before anything is written. UUIDs, machine ids and host names are unaffected.
 - `docs/install-proxy.md` section 10 now lists which route `era` each client can use for model-driven tool calls (Claude Code 2.1.346, Cursor CLI 2026.11.22, Codex 0.179.0), with a note to check the route in the invocation records because a model may call a same-named tool on another server.
 
 ## [0.26.0] - 2026-12-10

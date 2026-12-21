@@ -165,6 +165,9 @@ state directory of a packaged host is `root:lodeline` 0750. Where the server has
 `host_allowlist_path`, add the host id to that file and restart `lodeline-server`
 before the host's events are accepted (§3.4, "Adding a host by hand"). A host that is
 not on the list gets 404 `host_unknown`.
+A `host_id` in an events request must be one plain folder name, 1 to 255 characters
+of ASCII letters, digits, `.`, `_` and `-`, not starting with `.`. The server answers
+400 `invalid_host_id` to anything else, before the allowlist check, and writes nothing.
 
 Ship `ca.crt` + the host's `client-hostA.{crt,key}` to that agent host (the
 sender's `server_ca_path` / `client_cert_path` / `client_key_path`). Keep

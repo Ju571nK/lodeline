@@ -79,6 +79,21 @@ impl HighWater {
     }
 }
 
+/// Longest host_id the server stores, the usual file name limit.
+pub const MAX_HOST_ID_BYTES: usize = 255;
+
+/// True when `host_id` is safe to use as one folder name under the events
+/// directory: 1 to 255 ASCII letters, digits, `.`, `_` or `-`, not starting
+/// with a `.`. That covers UUIDs, machine ids and host names.
+pub fn is_single_path_component(host_id: &str) -> bool {
+    !host_id.is_empty()
+        && host_id.len() <= MAX_HOST_ID_BYTES
+        && !host_id.starts_with('.')
+        && host_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
 /// One event ready to persist: its sequence and the opaque payload JSON.
 pub struct PersistEvent<'a> {
     pub sequence: u64,
@@ -89,7 +104,8 @@ pub struct PersistEvent<'a> {
 /// any whose `sequence` is `<= high_water.get(host_id)`. Returns the events
 /// actually written, the same set a boot rebuild of the JSONL will see.
 /// Updates `high_water` in memory but does NOT persist it — the caller does
-/// that once per batch.
+/// that once per batch. Refuses a `host_id` that is not a single path
+/// component before touching the disk or `high_water`.
 pub fn append_events<'e, 'p>(
     events_out_dir: &Path,
     host_id: &str,
@@ -97,6 +113,9 @@ pub fn append_events<'e, 'p>(
     high_water: &mut HighWater,
     now: OffsetDateTime,
 ) -> Result<Vec<&'e PersistEvent<'p>>, PersistError> {
+    if !is_single_path_component(host_id) {
+        return Err(PersistError::InvalidHostId);
+    }
     let host_dir = events_out_dir.join(host_id);
     std::fs::create_dir_all(&host_dir).map_err(|source| PersistError::Io {
         path: host_dir.clone(),
