@@ -108,9 +108,10 @@ cargo build --release --locked -p lodeline-server   # → target/release/lodelin
 
 ## 3. PKI / mTLS
 
-mTLS is **on** only when all three TLS fields are set in `server.yaml`. With any
-of them missing the server runs **plain HTTP** (a startup WARN says so) — never
-do that off localhost.
+mTLS is **on** only when all three TLS fields are set in `server.yaml`. With none
+of them set the server runs **plain HTTP** (a startup WARN says so); never do
+that off localhost. With only one or two set, the server refuses to start and
+the error names the set and the missing fields.
 
 You need: a CA, a **server cert** whose SAN matches the address agents will
 connect to, and a **client CA** that signs each host's client cert. A single
@@ -1323,7 +1324,8 @@ SIEM rules: [runbook/siem-rules.md](runbook/siem-rules.md).
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Startup logs "plain HTTP" / no mTLS | One of the 3 `tls_*` fields unset | Set all three |
+| Startup logs "plain HTTP" / no mTLS | None of the 3 `tls_*` fields set | Set all three |
+| Start fails with "must be set together" | Only one or two of the 3 `tls_*` fields set | Set all three for mTLS, or none for plain HTTP |
 | TLS handshake fails from agent | Server cert SAN ≠ dialed host/IP | Put `DNS:`/`IP:` in SAN (§3) |
 | Server rejects all events, `host_id_payload_mismatch` | sender `host_id` ≠ agent `host_id` | Align them (§9) |
 | Read endpoints return 404 | `LODELINE_SERVER_READ_TOKEN` unset | Set it (§5) |

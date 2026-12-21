@@ -444,6 +444,24 @@ impl ServerConfig {
     /// setting it without the full mTLS triple is a refuse-to-start error —
     /// never a silently-ignored gate.
     fn validate(&self, path: &Path) -> Result<(), ConfigError> {
+        let tls = [
+            ("tls_cert_path", self.tls_cert_path.is_some()),
+            ("tls_key_path", self.tls_key_path.is_some()),
+            ("client_ca_path", self.client_ca_path.is_some()),
+        ];
+        let set: Vec<&str> = tls.iter().filter(|t| t.1).map(|t| t.0).collect();
+        if !set.is_empty() && set.len() < tls.len() {
+            let missing: Vec<&str> = tls.iter().filter(|t| !t.1).map(|t| t.0).collect();
+            return Err(ConfigError::Invalid {
+                path: path.to_path_buf(),
+                reason: format!(
+                    "tls_cert_path, tls_key_path and client_ca_path must be set together \
+                     (set: {}; missing: {}). Set all three for mTLS, or none for plain HTTP",
+                    set.join(", "),
+                    missing.join(", ")
+                ),
+            });
+        }
         if self.events_require_cert_host_match && !self.mtls_enabled() {
             return Err(ConfigError::Invalid {
                 path: path.to_path_buf(),
@@ -982,6 +1000,51 @@ bind: "127.0.0.1:8443"
 events_out_dir: "/var/lib/lodeline-server/events"
 policy_bundle_path: "/var/lib/lodeline-server/signed-policy.json"
 "#;
+
+    /// A partial TLS set is refused at start, and the message names which
+    /// paths are set and which are missing. All three or none still load.
+    #[test]
+    fn partial_tls_set_is_refused_and_names_missing_paths() {
+        const KEYS: [(&str, &str); 3] = [
+            ("tls_cert_path", "/e/s.crt"),
+            ("tls_key_path", "/e/s.key"),
+            ("client_ca_path", "/e/ca.pem"),
+        ];
+        let dir = tempdir().unwrap();
+        let p = dir.path().join("server.yaml");
+        for mask in 1u8..7 {
+            let mut extra = String::new();
+            let mut set = Vec::new();
+            let mut missing = Vec::new();
+            for (i, (key, value)) in KEYS.iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    extra.push_str(&format!("{key}: {value}\n"));
+                    set.push(*key);
+                } else {
+                    missing.push(*key);
+                }
+            }
+            std::fs::write(&p, format!("{BASE}{extra}")).unwrap();
+            let err = ServerConfig::load(&p).unwrap_err();
+            let ConfigError::Invalid { reason, .. } = err else {
+                panic!("mask {mask}: expected Invalid, got {err:?}");
+            };
+            assert!(
+                reason.contains(&format!("set: {}", set.join(", "))),
+                "mask {mask}: {reason}"
+            );
+            assert!(
+                reason.contains(&format!("missing: {}", missing.join(", "))),
+                "mask {mask}: {reason}"
+            );
+            assert!(reason.contains("all three"), "mask {mask}: {reason}");
+        }
+        let all = "tls_cert_path: /e/s.crt\ntls_key_path: /e/s.key\nclient_ca_path: /e/ca.pem\n";
+        std::fs::write(&p, format!("{BASE}{all}")).unwrap();
+        assert!(ServerConfig::load(&p).unwrap().mtls_enabled());
+        std::fs::write(&p, BASE).unwrap();
+        assert!(!ServerConfig::load(&p).unwrap().mtls_enabled());
+    }
 
     #[test]
     fn active_window_defaults_when_absent() {
