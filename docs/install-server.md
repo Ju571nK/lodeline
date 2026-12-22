@@ -161,7 +161,7 @@ openssl x509 -req -in client-hostA.csr -CA ca.crt -CAkey ca.key -CAcreateserial 
 rm -f *.csr *.ext ca.srl
 ```
 
-Set `HOST_ID` to the host's host id. `client-hostA` is only a file name label.
+Set `HOST_ID` to the host's host id. `client-hostA` is a file name label and carries no identity.
 The server compares the CN, or a SAN DNS name, with the `host_id` of each events
 request, without regard to ASCII case (§3.7). On a host that has the
 agent installed, `sudo lodeline show host-id` prints it once the agent has run. Before
