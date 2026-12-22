@@ -6,7 +6,7 @@
 
 use crate::allowlist;
 use crate::app::{AppState, SharedState};
-use crate::persist::{append_events, PersistError, PersistEvent};
+use crate::persist::{append_events, is_single_path_component, PersistError, PersistEvent};
 use crate::tls_accept::PeerIdentity;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Extension, Json};
 use lodeline_core::event::{Event, SCHEMA_VERSION};
@@ -119,6 +119,25 @@ pub async fn post_events(
     peer: Option<Extension<Arc<PeerIdentity>>>,
     Json(req): Json<EventsRequest>,
 ) -> impl IntoResponse {
+    // The host_id names a folder under the events directory, so a value that
+    // is not one plain path component stops here, before the cert match, the
+    // allowlist and any write. The value is neither echoed nor logged, only
+    // its length and who sent it.
+    if !is_single_path_component(&req.envelope.host_id) {
+        let peer = peer.as_ref().map(|Extension(p)| p);
+        tracing::warn!(
+            host_id_len = req.envelope.host_id.len(),
+            peer_fingerprint = peer.map(|p| p.fingerprint.as_str()).unwrap_or(""),
+            peer_cn = peer.and_then(|p| p.cn.as_deref()).unwrap_or(""),
+            "events: host_id is not one plain path component; rejecting"
+        );
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid_host_id"})),
+        )
+            .into_response();
+    }
+
     // #194.2 — cert↔host_id binding, checked BEFORE the allowlist so a
     // mismatched cert can never even probe allowlist membership. The response
     // is byte-identical to the allowlist rejection (no oracle distinguishing

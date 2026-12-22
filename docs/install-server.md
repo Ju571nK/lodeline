@@ -166,6 +166,17 @@ state directory of a packaged host is `root:lodeline` 0750. Where the server has
 `host_allowlist_path`, add the host id to that file and restart `lodeline-server`
 before the host's events are accepted (§3.4, "Adding a host by hand"). A host that is
 not on the list gets 404 `host_unknown`.
+A `host_id` in an events request must be one plain folder name, 1 to 255 characters
+of ASCII letters, digits, `.`, `_` and `-`, not starting with `.`. The server answers
+400 `invalid_host_id` to anything else, before the allowlist check, and writes nothing.
+The sender treats that 400 as an unexpected status: it advances its spool only when the
+server accepts a batch, so the events stay in the spool, the sender retries with a backoff
+and writes a `ServerProtocolViolation` record to its dead letter directory on each attempt,
+until the host's `host_id` is changed to a value in that set. The server logs one
+`WARN` line, "events: host_id is not one plain path component; rejecting", with the
+`host_id` length (`host_id_len`) and the sender's certificate fingerprint and common name
+(`peer_fingerprint`, `peer_cn`). It does not log the value, so search the server log for
+that message.
 
 Ship `ca.crt` + the host's `client-hostA.{crt,key}` to that agent host (the
 sender's `server_ca_path` / `client_cert_path` / `client_key_path`). Keep
