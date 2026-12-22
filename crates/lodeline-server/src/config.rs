@@ -424,7 +424,7 @@ impl ServerConfig {
     }
 
     /// One `warn!` when mTLS is on and the binding is switched off on purpose.
-    fn warn_cert_host_match_opt_out(&self) {
+    pub fn warn_cert_host_match_opt_out(&self) {
         if self.mtls_enabled() && self.events_require_cert_host_match == Some(false) {
             tracing::warn!(
                 "config: events_require_cert_host_match is false with mTLS on; any fleet \
