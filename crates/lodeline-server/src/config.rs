@@ -399,7 +399,6 @@ impl ServerConfig {
         })?;
         cfg.validate(path)?;
         cfg.warn_deprecated();
-        cfg.warn_cert_host_match_opt_out();
         Ok(cfg)
     }
 
@@ -424,6 +423,7 @@ impl ServerConfig {
     }
 
     /// One `warn!` when mTLS is on and the binding is switched off on purpose.
+    /// The serve path calls it once, so `enroll-token` stays quiet.
     pub fn warn_cert_host_match_opt_out(&self) {
         if self.mtls_enabled() && self.events_require_cert_host_match == Some(false) {
             tracing::warn!(
@@ -806,7 +806,7 @@ policy_bundle_path: "/d/signed-policy.json"
         assert_eq!(cfg.enroll_issuer_fingerprints, None);
     }
 
-    /// #194.2 — events_require_cert_host_match parses as an optional key.
+    /// #194.2: events_require_cert_host_match parses as an optional key.
     #[test]
     fn parses_events_require_cert_host_match() {
         let yaml = r#"

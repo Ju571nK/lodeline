@@ -20,6 +20,7 @@ fn main() -> Result<()> {
         Command::Serve { config } => {
             let cfg = ServerConfig::load(&config)
                 .with_context(|| format!("load config {}", config.display()))?;
+            cfg.warn_cert_host_match_opt_out();
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?;
@@ -219,7 +220,7 @@ fn build_state(cfg: &ServerConfig) -> Result<SharedState> {
         audit_head: Mutex::new(audit_head),
         allowlist_path: cfg.host_allowlist_path.clone(),
         enroll,
-        // #194.2 — the resolved value is true only with mTLS (an explicit
+        // #194.2: the resolved value is true only with mTLS (an explicit
         // `true` without it is refused at load), so `true` here implies the
         // mTLS listener (and thus PeerIdentity injection) is active.
         events_require_cert_host_match: cfg.cert_host_match_required(),

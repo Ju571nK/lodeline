@@ -126,13 +126,16 @@ openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr -sub
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 \
   -extfile server.ext -out server.crt
 
-# 클라이언트(sender) cert
+# 클라이언트(sender) cert. CN 은 그 호스트의 host_id 여야 한다.
+# mTLS 가 켜져 있으면 서버는 CN(또는 SAN DNS)이 요청의 host_id 와 다른 events 를 404 로 거절한다.
+# host_id 는 Mac 에서 `lodeline show host-id` 로 확인하거나, 미리 `lodeline init-host-id &lt;uuid&gt;` 로 정한다.
+HOST_ID=&lt;host_id&gt;
 cat &gt; client.ext &lt;&lt;'EOF'
 basicConstraints = CA:FALSE
 keyUsage = critical, digitalSignature
 extendedKeyUsage = clientAuth
 EOF
-openssl req -new -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj "/CN=mac-sender"
+openssl req -new -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj "/CN=$HOST_ID"
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 \
   -extfile client.ext -out client.crt</code></pre>
 <p>정책 서명 키 + keystore + signed bundle (control-plane 용; data-plane 만 볼 거면 생략 가능):</p>
@@ -214,7 +217,7 @@ ls -R /var/lib/lodeline-server/events</code></pre>
   <li><b>DNS.</b> 실무는 서버 FQDN A레코드 + server cert SAN = 그 FQDN. <code>server_base_url</code> 은 FQDN. (테스트만 <code>/etc/hosts</code>.)</li>
   <li><b>SELinux (RHEL 계열).</b> enforcing 환경에서 비표준 포트 바인드 / <code>/var/lib/lodeline-server</code> 쓰기에 라벨 필요할 수 있음. <code>lodeline doctor</code> 가 SELinux·소켓 perms·systemd·events 디렉터리 4-check 로 점검.</li>
   <li><b>아키텍처.</b> cross-arch(aarch64/armv7) prebuilt 패키징은 미구현(issue #12). ARM 호스트는 소스 빌드(네이티브) 또는 해당 arch 에서 직접 rpm 빌드.</li>
-  <li><b>per-host 클라이언트 cert.</b> 실무는 호스트마다 client cert 발급(provisioning). CA 로테이션·만료 운영 필요. host_id 는 cert 와 분리된 state.db UUIDv4.</li>
+  <li><b>per-host 클라이언트 cert.</b> 실무는 호스트마다 client cert 발급(provisioning). CA 로테이션·만료 운영 필요. host_id 는 state.db UUIDv4 이고, client cert 의 CN(또는 SAN DNS)이 이 값이어야 한다(서버 mTLS 기본값).</li>
   <li><b>host 화이트리스트(옵션).</b> server.yaml 의 <code>host_allowlist_path</code>(JSON <code>{"hosts":["uuid",...]}</code>)로 수용 host_id 제한 가능.</li>
   <li><b>SIEM 직접 경로.</b> lodeline-server 대신 기존 SIEM 으로 바로 보낼 땐 sender 의 <code>server_base_url</code> 을 SIEM HTTPS 엔드포인트로 — 그 경우 열 포트는 SIEM 쪽 규격(예 Splunk HEC 8088, 일반 443).</li>
 </ul>
