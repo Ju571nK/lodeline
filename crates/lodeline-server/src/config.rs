@@ -362,9 +362,11 @@ pub struct ServerConfig {
     /// #194.2 — when true, `POST /v1/events` additionally requires the TLS
     /// client cert to match the envelope `host_id` (subject CN == host_id, or
     /// host_id ∈ SAN DNS). Requires mTLS: the server refuses to start if this
-    /// is set without the full TLS triple. Default false (pre-#194 behavior).
+    /// is set without the full TLS triple. Absent ⇒ on when mTLS is on, off
+    /// over plain HTTP; `false` with mTLS is an explicit opt-out that logs a
+    /// start-up warning. Read it only through [`Self::cert_host_match_required`].
     #[serde(default)]
-    pub events_require_cert_host_match: bool,
+    pub events_require_cert_host_match: Option<bool>,
     /// T-11 — Lodeline Proxy identity/registry. Absent ⇒ every proxy route is
     /// absent (404 like any unknown route) and host behaviour is unchanged.
     /// Requires mTLS (refuse-to-start otherwise).
@@ -400,6 +402,14 @@ impl ServerConfig {
         Ok(cfg)
     }
 
+    /// Effective cert-to-host_id binding for `POST /v1/events`. The parsed
+    /// key is `Option<bool>`; this is the value every reader uses. Absent ⇒
+    /// on exactly when mTLS is on.
+    pub fn cert_host_match_required(&self) -> bool {
+        self.events_require_cert_host_match
+            .unwrap_or_else(|| self.mtls_enabled())
+    }
+
     /// Effective active-host window: top-level `active_window_days`, else the
     /// deprecated `license.active_window_days`, else the default.
     pub fn active_window_days(&self) -> u32 {
@@ -410,6 +420,17 @@ impl ServerConfig {
                     .and_then(|l| l.active_window_days)
             })
             .unwrap_or(DEFAULT_ACTIVE_WINDOW_DAYS)
+    }
+
+    /// One `warn!` when mTLS is on and the binding is switched off on purpose.
+    /// The serve path calls it once, so `enroll-token` stays quiet.
+    pub fn warn_cert_host_match_opt_out(&self) {
+        if self.mtls_enabled() && self.events_require_cert_host_match == Some(false) {
+            tracing::warn!(
+                "config: events_require_cert_host_match is false with mTLS on; any fleet \
+                 certificate can post events for any host_id"
+            );
+        }
     }
 
     /// One `warn!` per deprecated `license:` key that is set.
@@ -462,7 +483,7 @@ impl ServerConfig {
                 ),
             });
         }
-        if self.events_require_cert_host_match && !self.mtls_enabled() {
+        if self.events_require_cert_host_match == Some(true) && !self.mtls_enabled() {
             return Err(ConfigError::Invalid {
                 path: path.to_path_buf(),
                 reason: "events_require_cert_host_match requires mTLS \
@@ -532,13 +553,13 @@ impl ServerConfig {
             if l.bind == self.bind {
                 return Err(bad("enroll_listener.bind must differ from bind"));
             }
-            if !self.events_require_cert_host_match {
+            if !self.cert_host_match_required() {
                 return Err(bad(
-                    "enroll_listener requires events_require_cert_host_match: true: without it \
-                     any fleet certificate can post events as any host, so one leaked token \
-                     would give a certificate that speaks for the whole fleet. Certificates \
-                     from /v1/enroll already match; reissue hand-made certificates whose CN \
-                     is not the host_id before you set it",
+                    "enroll_listener requires events_require_cert_host_match to be true or \
+                     absent: with false any fleet certificate can post events as any host, so \
+                     one leaked token would give a certificate that speaks for the whole \
+                     fleet. Certificates from /v1/enroll already match; reissue hand-made \
+                     certificates whose CN is not the host_id before you remove the false",
                 ));
             }
         }
@@ -701,7 +722,7 @@ mod tests {
         // Spot-check the #184/#194 keys are present and typed as expected.
         assert!(cfg.enroll_ca_cert_path.is_some());
         assert!(cfg.enroll_issuer_fingerprints.is_some());
-        assert!(cfg.events_require_cert_host_match);
+        assert!(cfg.cert_host_match_required());
         assert!(cfg.artifacts_dir.is_some());
         assert!(cfg.active_window_days.is_some());
         assert!(cfg.proxy.is_some());
@@ -785,7 +806,7 @@ policy_bundle_path: "/d/signed-policy.json"
         assert_eq!(cfg.enroll_issuer_fingerprints, None);
     }
 
-    /// #194.2 — events_require_cert_host_match parses; default false.
+    /// #194.2: events_require_cert_host_match parses as an optional key.
     #[test]
     fn parses_events_require_cert_host_match() {
         let yaml = r#"
@@ -798,7 +819,8 @@ policy_bundle_path: "/d/signed-policy.json"
 events_require_cert_host_match: true
 "#;
         let cfg: ServerConfig = serde_yaml::from_str(yaml).unwrap();
-        assert!(cfg.events_require_cert_host_match);
+        assert_eq!(cfg.events_require_cert_host_match, Some(true));
+        assert!(cfg.cert_host_match_required());
 
         let yaml_absent = r#"
 bind: "127.0.0.1:8443"
@@ -806,7 +828,27 @@ events_out_dir: "/d/events"
 policy_bundle_path: "/d/signed-policy.json"
 "#;
         let cfg: ServerConfig = serde_yaml::from_str(yaml_absent).unwrap();
-        assert!(!cfg.events_require_cert_host_match, "default is false");
+        assert_eq!(cfg.events_require_cert_host_match, None);
+    }
+
+    /// The cert-to-host_id binding resolves from the parsed key and mTLS:
+    /// absent means on with mTLS and off without it, an explicit value wins.
+    #[test]
+    fn cert_host_match_resolves_from_key_and_mtls() {
+        let mtls = "tls_cert_path: /e/s.crt\ntls_key_path: /e/s.key\nclient_ca_path: /e/ca.pem\n";
+        let resolve = |extra: &str| {
+            let cfg: ServerConfig = serde_yaml::from_str(&format!("{BASE}{extra}")).unwrap();
+            cfg.cert_host_match_required()
+        };
+        assert!(resolve(mtls), "absent with mTLS resolves true");
+        assert!(!resolve(""), "absent without mTLS resolves false");
+        assert!(
+            !resolve(&format!("{mtls}events_require_cert_host_match: false\n")),
+            "explicit false with mTLS stays an opt-out"
+        );
+        assert!(resolve(&format!(
+            "{mtls}events_require_cert_host_match: true\n"
+        )));
     }
 
     /// #194.2 — the flag without mTLS is a refuse-to-start config error; with
@@ -845,7 +887,7 @@ events_require_cert_host_match: true
         )
         .unwrap();
         let cfg = ServerConfig::load(&p).unwrap();
-        assert!(cfg.events_require_cert_host_match && cfg.mtls_enabled());
+        assert!(cfg.cert_host_match_required() && cfg.mtls_enabled());
     }
 
     /// T-11 — proxy section parses; absent ⇒ None; without mTLS it refuses.
@@ -912,9 +954,11 @@ events_require_cert_host_match: true
             "must differ from bind",
         );
         refused(
-            format!("{mtls}{listener}"),
+            format!("{mtls}events_require_cert_host_match: false\n{listener}"),
             "events_require_cert_host_match",
         );
+        load(&format!("{mtls}{listener}"))
+            .expect("the key absent resolves to on, so the listener loads");
         assert!(matches!(
             load(&format!(
                 "{mtls}{matched}enroll_listener:\n  bind: \"127.0.0.1:8444\"\n  rate_limit: 5\n"

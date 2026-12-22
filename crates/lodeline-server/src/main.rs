@@ -20,6 +20,7 @@ fn main() -> Result<()> {
         Command::Serve { config } => {
             let cfg = ServerConfig::load(&config)
                 .with_context(|| format!("load config {}", config.display()))?;
+            cfg.warn_cert_host_match_opt_out();
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?;
@@ -219,10 +220,10 @@ fn build_state(cfg: &ServerConfig) -> Result<SharedState> {
         audit_head: Mutex::new(audit_head),
         allowlist_path: cfg.host_allowlist_path.clone(),
         enroll,
-        // #194.2 — ServerConfig::load refused to start if this is set
-        // without mTLS, so `true` here implies the mTLS listener (and thus
-        // PeerIdentity injection) is active.
-        events_require_cert_host_match: cfg.events_require_cert_host_match,
+        // #194.2: the resolved value is true only with mTLS (an explicit
+        // `true` without it is refused at load), so `true` here implies the
+        // mTLS listener (and thus PeerIdentity injection) is active.
+        events_require_cert_host_match: cfg.cert_host_match_required(),
     }))
 }
 
@@ -371,8 +372,27 @@ fn build_mtls(cfg: &ServerConfig) -> Result<axum_server::tls_rustls::RustlsConfi
 mod tests {
     #[cfg(unix)]
     use super::foreign_owner;
-    use super::parse_ttl;
+    use super::{build_state, parse_ttl};
+    use lodeline_server::config::ServerConfig;
     use time::Duration;
+
+    #[test]
+    fn the_state_built_at_startup_carries_the_resolved_cert_host_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let state_for = |tls: &str, key: &str| {
+            let yaml = format!(
+                "bind: \"127.0.0.1:8443\"\nevents_out_dir: {d}/events\n\
+                 policy_bundle_path: {d}/p.json\nhigh_water_path: {d}/hw.json\n{tls}{key}",
+                d = dir.path().display()
+            );
+            let cfg: ServerConfig = serde_yaml::from_str(&yaml).unwrap();
+            build_state(&cfg).unwrap().events_require_cert_host_match
+        };
+        let mtls = "tls_cert_path: /e/s.crt\ntls_key_path: /e/s.key\nclient_ca_path: /e/ca.pem\n";
+        assert!(state_for(mtls, ""), "mTLS with the key absent binds");
+        assert!(!state_for(mtls, "events_require_cert_host_match: false\n"));
+        assert!(!state_for("", ""), "plain HTTP does not bind");
+    }
 
     #[cfg(unix)]
     #[test]

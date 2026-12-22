@@ -144,21 +144,26 @@ openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr \
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
   -days 825 -extfile server.ext -out server.crt
 
-# 3. Per-host client cert (repeat per agent host).
+# 3. Per-host client cert (repeat per agent host). The CN must be the host's
+#    host id (see below); with mutual TLS on, the server refuses events whose
+#    host_id is neither the CN nor a SAN DNS name of the certificate.
+HOST_ID=<host_id>
 cat > client.ext <<'EOF'
 basicConstraints = CA:FALSE
 keyUsage = critical, digitalSignature
 extendedKeyUsage = clientAuth
 EOF
 openssl req -new -newkey rsa:2048 -nodes -keyout client-hostA.key -out client-hostA.csr \
-  -subj "/CN=hostA"
+  -subj "/CN=$HOST_ID"
 openssl x509 -req -in client-hostA.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
   -days 825 -extfile client.ext -out client-hostA.crt
 
 rm -f *.csr *.ext ca.srl
 ```
 
-For a real host the CN is that host's host id, not `hostA`. On a host that has the
+Set `HOST_ID` to the host's host id. `client-hostA` is a file name label and carries no identity.
+The server compares the CN, or a SAN DNS name, with the `host_id` of each events
+request, without regard to ASCII case (§3.7). On a host that has the
 agent installed, `sudo lodeline show host-id` prints it once the agent has run. Before
 the first run it prints `no host_id yet` and exits 1. Then `sudo lodeline init-host-id
 <uuid>` (a lowercase version 4 UUID, §9 step 1) creates it. Both need `sudo`, because the
@@ -352,9 +357,10 @@ the TLS handshake. Tokens are single-use; a failed mint spends the token (issue
 a fresh one). Every token failure returns a generic `403 enrollment_denied`.
 
 > Enrollment **mints** certs (Part B). Read-only **artifact** serving (Part A,
-> §5.1) is separate. To bind each host's certificate to its host_id on
-> `POST /v1/events`, set `events_require_cert_host_match: true`; certificates
-> from `/v1/enroll` already match. The server has no CRL or OCSP revocation, and
+> §5.1) is separate. With mutual TLS on, `POST /v1/events` binds each host's
+> certificate to its host_id unless you set
+> `events_require_cert_host_match: false` (§3.7); certificates from
+> `/v1/enroll` already match. The server has no CRL or OCSP revocation, and
 > it does not attest that a key was made on the host. §3.4 says what removes a
 > host and what keeps working until its certificate expires.
 
@@ -374,7 +380,6 @@ whole file):
 ```yaml
 enroll_listener:
   bind: "0.0.0.0:8444"
-events_require_cert_host_match: true
 ```
 
 The server refuses to start when:
@@ -386,11 +391,12 @@ The server refuses to start when:
   you need the issuer gate (#211), keep the listener off and enroll through the
   main port (§3.1).
 - `enroll_listener.bind` equals `bind`.
-- `events_require_cert_host_match` is not `true`. Without it, any fleet
+- `events_require_cert_host_match` is `false`. With the key absent it is on
+  whenever mutual TLS is on (§3.7). With `false`, any fleet
   certificate can post events as any host, so one leaked token would give a
   certificate that speaks for the whole fleet. Certificates from `/v1/enroll`
   already match. Reissue hand-made certificates whose CN is not the host_id
-  (§3 step 3) before you set it.
+  (§3 step 3) before you remove the `false`.
 - Enrollment is off, because a §3.1 check failed. The `enroll:` warning above
   the error names the check.
 
@@ -1034,6 +1040,38 @@ fleet (that is the read bearer), cannot make a token for a host id that is on th
 allowlist or has a certificate this server issued, cannot change policy or sign anything, and cannot reach any other
 route with this credential.
 
+### 3.7 Bind each certificate to its host_id on `POST /v1/events`
+
+With mutual TLS on, `POST /v1/events` accepts a batch when the client
+certificate names the `host_id` in the batch: the subject CN, or a SAN DNS name,
+equals it, compared without regard to ASCII case. If it does not, the server answers
+404 `host_unknown`, the same answer as for a host that is not on the allowlist,
+and writes nothing. Without mutual TLS (plain HTTP) there is no certificate to
+match, and the check is off.
+
+`events_require_cert_host_match` in `server.yaml` sets it:
+
+| Value | With mutual TLS | Plain HTTP |
+|---|---|---|
+| absent (default) | on | off |
+| `true` | on | the server refuses to start |
+| `false` | off, and the server logs a warning at start | off |
+
+**Upgrade note.** Before this default, the key was off when absent. A hand-made
+certificate whose CN and SAN DNS names are not the host's host_id (for example
+`CN=mac-sender`) is refused after the upgrade. Certificates from `/v1/enroll` already
+carry the host_id and are not affected. Before you upgrade a server that has such
+certificates, do one of these:
+
+- Reissue each certificate with `CN=<host_id>` (§3 step 3 sets `HOST_ID` for that).
+- Set `events_require_cert_host_match: false` in `server.yaml`. Any fleet
+  certificate can then post events for any host_id, so keep it until the
+  certificates are reissued, then remove it.
+
+To find refused hosts after the upgrade, search the server log for
+`events: client cert does not match envelope host_id; rejecting`. The line names
+the batch's `host_id`, the certificate's `peer_cn` and its `peer_fingerprint`.
+
 ## 4. Signed policy bundle
 
 The server serves a **signed** policy at `/v1/policy`; agents verify the
@@ -1101,7 +1139,7 @@ host_allowlist_path: "/var/lib/lodeline-server/host-allowlist.json"
 # enrollment listener (§3.2)
 enroll_listener:
   bind: "0.0.0.0:8444"
-events_require_cert_host_match: true
+# events_require_cert_host_match is on by default with mutual TLS (§3.7)
 
 # HTTP mint of tokens for a web console (§3.6), optional. Needs everything above.
 # enroll_mint:
@@ -1338,6 +1376,7 @@ SIEM rules: [runbook/siem-rules.md](runbook/siem-rules.md).
 | Startup logs "plain HTTP" / no mTLS | None of the 3 `tls_*` fields set | Set all three |
 | Start fails with "must be set together" | Only one or two of the 3 `tls_*` fields set | Set all three for mTLS, or none for plain HTTP |
 | TLS handshake fails from agent | Server cert SAN ≠ dialed host/IP | Put `DNS:`/`IP:` in SAN (§3) |
+| A host's events answer 404 `host_unknown` and the log shows `events: client cert does not match envelope host_id` | The certificate's CN and SAN DNS names are not the batch's host_id | Reissue the certificate with `CN=<host_id>` (§3 step 3), or set `events_require_cert_host_match: false` for now (§3.7) |
 | Server rejects all events, `host_id_payload_mismatch` | sender `host_id` ≠ agent `host_id` | Align them (§9) |
 | Read endpoints return 404 | `LODELINE_SERVER_READ_TOKEN` unset | Set it (§5) |
 | Read endpoints return 401 | Missing/wrong bearer token | Send `Authorization: Bearer <token>` |

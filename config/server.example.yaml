@@ -69,9 +69,11 @@ policy_bundle_path: "/var/lib/lodeline-server/signed-policy.json"
 
 # Optional (#194.2) — require the TLS client cert to match the event's host_id
 # (subject CN, or a SAN DNS entry, == envelope.host_id; ASCII-case-insensitive)
-# on POST /v1/events. Blocks an enrolled host from impersonating another in the
-# body. Requires mTLS (the server refuses to start otherwise). Default false —
-# leave off if your client certs' CN is not the host_id. B-mint-issued certs
+# on POST /v1/events, so a certificate can only post events for its own host.
+# Absent: on when mTLS is on, off over plain HTTP. Set `false` with mTLS
+# to keep hand-made client certs whose CN is not the host_id (the server then
+# logs a warning at start: any fleet certificate can post events for any host).
+# `true` without mTLS is refused at start. Certs issued by /v1/enroll
 # (CN = SAN = host_id) satisfy it immediately.
 # events_require_cert_host_match: true
 
@@ -79,7 +81,7 @@ policy_bundle_path: "/var/lib/lodeline-server/signed-policy.json"
 # A second TLS port that presents the server cert above, asks for no client
 # cert, and serves only POST /v1/enroll (the token is the credential). Off when
 # absent. The server refuses to start unless mTLS is configured,
-# events_require_cert_host_match is true, enroll_issuer_fingerprints is unset,
+# events_require_cert_host_match is not false, enroll_issuer_fingerprints is unset,
 # and this bind differs from `bind`; it also refuses when enrollment is off.
 # Per source address: 10 connections, then 1 every 6 s; one request per
 # connection; at most 64 connections at once, each closed 15 s after accept.
