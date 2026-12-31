@@ -59,9 +59,14 @@ fn git_top(start: &Path) -> Option<(&Path, PathBuf)> {
 /// The checkout a `.git` file belongs to: the main checkout for a linked
 /// worktree, `top` itself for a submodule, whose git dir has no `commondir`.
 fn main_checkout_root(top: &Path, dot_git: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(dot_git).ok()?;
+    // The head is enough: both files are trimmed, so padding changes nothing.
+    let read = |path: &Path| {
+        super::bounded_read::read_head(path, super::bounded_read::MAX_CONFIG_BYTES)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let text = read(dot_git).ok()?;
     let git_dir = top.join(text.trim().strip_prefix("gitdir:")?.trim());
-    let Ok(common) = std::fs::read_to_string(git_dir.join("commondir")) else {
+    let Ok(common) = read(&git_dir.join("commondir")) else {
         return Some(top.to_path_buf());
     };
     let common = dunce::canonicalize(git_dir.join(common.trim())).ok()?;

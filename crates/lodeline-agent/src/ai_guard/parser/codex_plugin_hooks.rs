@@ -10,6 +10,7 @@
 //! inside the Codex folder after links are resolved, takes regular files
 //! only, and has a byte cap.
 
+use super::AssessError;
 use lodeline_core::event::{AiGuardFinding, ConfigLayer};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -358,11 +359,13 @@ fn active_version(base: &Path) -> Option<String> {
 }
 
 /// The Codex folder, resolved once; every path read must resolve under it.
-struct Home(PathBuf);
+struct Home(PathBuf, std::cell::RefCell<Option<AssessError>>);
 
 impl Home {
     fn new(codex_dir: &Path) -> Option<Self> {
-        dunce::canonicalize(codex_dir).ok().map(Self)
+        dunce::canonicalize(codex_dir)
+            .ok()
+            .map(|dir| Self(dir, Default::default()))
     }
 
     /// Whether `path` resolves, through every link on it, under the Codex folder.
@@ -384,17 +387,18 @@ impl Home {
         if !self.contains(path) {
             return None;
         }
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)
-            .ok()?
-            .take(cap + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() as u64 > cap {
-            tracing::warn!(path = %path.display(), cap, "codex plugin file over the size cap; skipped");
-            return None;
+        match super::bounded_read::read(path, cap) {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                if error.kind() == std::io::ErrorKind::FileTooLarge {
+                    // Skipping it would hide its hooks, so `load` reports it.
+                    *self.1.borrow_mut() = Some(AssessError::from_read(path, error));
+                    return None;
+                }
+                tracing::warn!(path = %path.display(), %error, "codex plugin file skipped");
+                None
+            }
         }
-        Some(bytes)
     }
 }
 
@@ -709,9 +713,12 @@ pub(super) struct LoadedPlugin {
     files: Vec<PluginHookFile>,
 }
 
-pub(super) fn load(codex_dir: &Path, candidates: &[Candidate]) -> Vec<LoadedPlugin> {
+pub(super) fn load(
+    codex_dir: &Path,
+    candidates: &[Candidate],
+) -> Result<Vec<LoadedPlugin>, AssessError> {
     let Some(home) = Home::new(codex_dir) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut out = Vec::new();
     for candidate in candidates {
@@ -733,7 +740,10 @@ pub(super) fn load(codex_dir: &Path, candidates: &[Candidate]) -> Vec<LoadedPlug
             files,
         });
     }
-    out
+    match home.1.take() {
+        Some(error) => Err(error),
+        None => Ok(out),
+    }
 }
 
 /// The hash Codex stores as `trusted_content_hash`: a SHA-256 over the
@@ -817,7 +827,7 @@ fn content_hash_with(root: &Path, caps: Caps) -> std::io::Result<String> {
                 return Err(too_big("byte"));
             }
             hash.update(length.to_le_bytes());
-            let mut file = std::fs::File::open(&path)?.take(length.saturating_add(1));
+            let mut file = super::bounded_read::open_regular(&path)?.take(length.saturating_add(1));
             let mut read = 0_u64;
             loop {
                 let count = file.read(&mut buffer)?;

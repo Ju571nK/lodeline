@@ -67,7 +67,8 @@ impl AiGuardParser for ClaudeDesktopParser {
         ];
         let mut text: Option<(PathBuf, String)> = None;
         for path in candidates {
-            match std::fs::read_to_string(&path) {
+            match super::bounded_read::read_to_string(&path, super::bounded_read::MAX_CONFIG_BYTES)
+            {
                 // Empty/whitespace stub → not configured; fall through to the
                 // next candidate rather than short-circuiting (another platform
                 // path may hold the real config). #131.
@@ -77,7 +78,7 @@ impl AiGuardParser for ClaudeDesktopParser {
                     break;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(source) => return Err(AssessError::Io { path, source }),
+                Err(source) => return Err(AssessError::from_read(&path, source)),
             }
         }
         let Some((path, body)) = text else {

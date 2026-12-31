@@ -31,7 +31,8 @@ use std::path::{Path, PathBuf};
 /// order, so a host-wide reason such as `NoSandbox` is counted once.
 /// A file that does not parse is skipped with a warning, as Cursor's
 /// `hooks.json` is, so it does not hide the other files and the MCP servers.
-fn hooks_in_dir(dir: &Path) -> Value {
+/// A file over its size cap is an error.
+fn hooks_in_dir(dir: &Path) -> Result<Value, AssessError> {
     let mut files: Vec<PathBuf> = match std::fs::read_dir(dir) {
         Ok(entries) => entries
             .flatten()
@@ -46,6 +47,7 @@ fn hooks_in_dir(dir: &Path) -> Value {
         let val = match super::read_json_optional(&file) {
             Ok(Some(val)) => val,
             Ok(None) => continue,
+            Err(error) if error.is_over_cap() => return Err(error),
             Err(error) => {
                 tracing::warn!(path = %file.display(), %error, "grok hook file skipped");
                 continue;
@@ -66,20 +68,16 @@ fn hooks_in_dir(dir: &Path) -> Value {
             }
         }
     }
-    serde_json::json!({ "hooks": events })
+    Ok(serde_json::json!({ "hooks": events }))
 }
 
 fn read_config(path: &Path) -> Result<Option<toml::Value>, AssessError> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(AssessError::Io {
-                path: path.to_path_buf(),
-                source,
-            })
-        }
-    };
+    let text =
+        match super::bounded_read::read_to_string(path, super::bounded_read::MAX_CONFIG_BYTES) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(AssessError::from_read(path, source)),
+        };
     toml::from_str(&text)
         .map(Some)
         .map_err(|e| toml_parse_error(path, &text, &e))
@@ -106,7 +104,7 @@ fn assess_dir(grok: &Path, config_hooks: bool) -> Result<Vec<AiGuardReason>, Ass
     let mut out = Vec::new();
     // shortcut: the shell Grok runs hooks through is unchecked, so `~` stays as
     // written; pass the home once that is verified.
-    super::claude_code::emit_hook_reasons(&hooks_in_dir(&grok.join("hooks")), None, &mut out)?;
+    super::claude_code::emit_hook_reasons(&hooks_in_dir(&grok.join("hooks"))?, None, &mut out)?;
     if let Some(config) = read_config(&grok.join("config.toml"))? {
         if config_hooks {
             super::codex::emit_hook_reasons(&config, |_, _, _| true, None, &mut out);
