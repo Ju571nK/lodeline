@@ -23,7 +23,7 @@ A `command` hook (the default when `type` is missing) is checked like a Claude C
 
 A `prompt` hook asks a model to judge a condition and runs no command on the host, so it adds no reason and no finding. Its text is not read as a command. A file that holds only `prompt` hooks is clean. Reporting that a decision is delegated to a model would need a new reason kind, which this release does not add.
 
-A `hooks.json` that does not parse is skipped with a warning and does not hide the MCP findings beside it.
+A `hooks.json` that does not parse is skipped with a warning and does not hide the MCP findings beside it. One over 16 MiB is not skipped: it fails the assessment with `parse`.
 
 ## Watch targets
 
