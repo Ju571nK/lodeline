@@ -672,11 +672,12 @@ Read this before you rely on a record.
 **Methods**
 - `tasks/*` and `resources/subscribe` get `-32601 Method not found`.
 - A JSON-RPC batch array is refused with 400.
-- A request with a key that differs from a key the proxy reads only by ASCII letter
+- A request with a key that differs from a key the proxy reads only by letter
   case, such as `Method` beside `method` or `Name` inside `params`, gets 400
-  `-32600 Invalid Request` and is not forwarded. The same applies to the protocol
-  version key in `params._meta`. Other keys, including the keys inside
-  `params.arguments`, pass.
+  `-32600 Invalid Request` and is not forwarded. Letter case includes the long s
+  (U+017F) and the Kelvin sign (U+212A), which some JSON readers treat as `s` and
+  `k`. The same applies to the protocol version key in `params._meta`. Other
+  keys, including the keys inside `params.arguments`, pass.
 - The GET stream is `405`. A notification that only a GET stream would carry never
   reaches the client.
 - Server to client requests (sampling, elicitation, roots) are relayed inside the

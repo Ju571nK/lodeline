@@ -277,12 +277,22 @@ impl HeaderVersion {
 
 // ----------------------------------------------------------------- wire probes
 
-/// A key that is one of `keys` in another ASCII case. The upstream could match
+/// A key that is one of `keys` in another letter case. The upstream could match
 /// it where this module does not, so the message is refused like one with a
-/// repeated key.
+/// repeated key. U+017F and U+212A count as `s` and `k`: readers that fold case
+/// by Unicode rules match them.
 fn is_case_variant(key: &str, keys: &[&str]) -> bool {
-    keys.iter()
-        .any(|k| key != *k && key.eq_ignore_ascii_case(k))
+    keys.iter().any(|k| {
+        key != *k && (key.eq_ignore_ascii_case(k) || !key.is_ascii() && folded(key).eq(folded(k)))
+    })
+}
+
+fn folded(s: &str) -> impl Iterator<Item = char> + '_ {
+    s.chars().map(|c| match c {
+        '\u{17f}' => 's',
+        '\u{212a}' => 'k',
+        c => c.to_ascii_lowercase(),
+    })
 }
 
 const META_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
