@@ -1307,13 +1307,8 @@ mod tests {
             }
         }
         // Not a spelling of a read key.
-        for params in
-            [r#"{"name":"echo","param\u017fx":1,"ta\u017f":1,"nam\u00e9":1,"\u212aame":1}"#]
-        {
-            let body =
-                format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{params}}}"#);
-            assert!(matches!(c(&body), Message::Request(_)), "{body}");
-        }
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","param\u017fx":1,"ta\u017f":1,"nam\u00e9":1,"\u212aame":1}}"#;
+        assert!(matches!(c(body), Message::Request(_)));
     }
 
     #[test]
