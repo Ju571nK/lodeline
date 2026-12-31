@@ -4,6 +4,8 @@ use anyhow::{Context, Result};
 use ed25519_dalek::SigningKey;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
+use std::fs::OpenOptions;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 use time::OffsetDateTime;
 
@@ -42,6 +44,9 @@ impl SigningKeyFile {
 }
 
 /// Generate a fresh ed25519 keypair, write the JSON file, return it.
+///
+/// The file holds the secret. It must not exist yet, and on unix it is created
+/// with mode 0600.
 pub fn keygen(id: &str, out: &Path) -> Result<SigningKeyFile> {
     let mut secret = [0u8; 32];
     OsRng.fill_bytes(&mut secret);
@@ -60,8 +65,24 @@ pub fn keygen(id: &str, out: &Path) -> Result<SigningKeyFile> {
                 .with_context(|| format!("create dir {}", parent.display()))?;
         }
     }
-    std::fs::write(out, &bytes).with_context(|| format!("write {}", out.display()))?;
+    write_new_key_file(out, &bytes)?;
     Ok(file)
+}
+
+fn write_new_key_file(out: &Path, bytes: &[u8]) -> Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = match options.open(out) {
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => anyhow::bail!(
+            "{} already exists; keygen does not replace it",
+            out.display()
+        ),
+        opened => opened.with_context(|| format!("create {}", out.display()))?,
+    };
+    file.write_all(bytes)
+        .with_context(|| format!("write {}", out.display()))
 }
 
 #[cfg(test)]

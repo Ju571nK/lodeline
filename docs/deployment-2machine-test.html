@@ -139,6 +139,7 @@ openssl req -new -newkey rsa:2048 -nodes -keyout client.key -out client.csr -sub
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 \
   -extfile client.ext -out client.crt</code></pre>
 <p>정책 서명 키 + keystore + signed bundle (control-plane 용; data-plane 만 볼 거면 생략 가능):</p>
+<p><code>keygen</code> 은 key 파일을 mode 0600 으로 만들고, 이미 있는 파일은 덮어쓰지 않는다. 다시 만들려면 기존 파일을 옮기거나 다른 <code>--out</code> 경로를 쓴다.</p>
 <pre><code>lodeline-sign keygen --id test-key --out signing-key.json
 PUB=$(jq -r .ed25519_pubkey_b64 signing-key.json)
 cat &gt; policy-signing-pubkeys.pem &lt;&lt;EOF
