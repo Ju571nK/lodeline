@@ -140,6 +140,8 @@ A control states what a local file says. It does not state what Claude Code enfo
 
 ## Limits
 
+The parsers read regular files. A named pipe, a device or a link to one is not opened. The size cap is 16 MiB for `settings.json`, `settings.local.json`, `.claude.json` and `.mcp.json`, 1 MiB for each managed settings file and 256 KiB for a script that a hook runs. A `CLAUDE.md` or `AGENTS.md` over 4 MiB is scanned up to that size. When the user's `settings.json`, or a project's `.claude/settings.json` or `.claude/settings.local.json`, is refused or over its cap, that row is not scored. The assessment fails, and `lodeline scan` lists the error. The error kind is `parse` for a file over its cap and `unreadable` for the others. A `.claude.json` or `.mcp.json` like that is skipped and the rest of the row is scored. A hook script like that is reported as `external_script_unscanned`.
+
 The managed readings are checked by unit tests only. The `allowedHttpHookUrls` list from a managed file and the two `block*OutsideWorkingDirectories` keys from a managed file cannot be exercised end to end without a file in the root-owned managed folder.
 
 A project row cannot see `--settings`, a plugin's own hooks, or a file Claude Code loads after the agent last read the folder. A plugin's own hooks are not read.

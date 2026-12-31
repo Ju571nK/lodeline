@@ -7,6 +7,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ## [Unreleased]
 
+### Fixed
+
+- AI Guard's parsers now refuse to open a config path that is not a regular file, such as a named pipe or a link to a device. A read of a config file stops at a size cap: 16 MiB, or the smaller cap that the file already had. When the file is a user's `settings.json` or `config.toml`, that assessment fails instead of scoring the row, and `lodeline scan` lists the error. The agent reports a file over its cap with `ai_guard_assess_failed` and `parse`.
+
 ### Changed
 
 - `lodeline-sign keygen` no longer replaces a file or symlink that already exists at `--out`. It exits with an error that names the path and writes nothing. On Linux and macOS it now creates the key file with mode 0600.

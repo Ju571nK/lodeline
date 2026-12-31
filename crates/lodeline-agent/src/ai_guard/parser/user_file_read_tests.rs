@@ -2,7 +2,7 @@
 //! Every read here runs on its own thread with a deadline, so a reader that
 //! blocks fails the test instead of hanging the suite.
 
-use super::claude_code::ClaudeCodeParser;
+use super::claude_code::{ClaudeCodeParser, ClaudeCodeProjectParser};
 use super::claude_desktop::ClaudeDesktopParser;
 use super::codex::CodexParser;
 use super::codex_tool_cache::CodexToolCacheParser;
@@ -284,4 +284,54 @@ fn a_link_to_dev_zero_is_refused_at_every_kind_of_read() {
         reasons[..],
         [AiGuardReason::ExternalScriptUnscanned { .. }]
     ));
+}
+
+#[test]
+fn a_project_fails_on_a_pipe_as_settings_and_skips_one_as_mcp_json() {
+    let (_dir, root) = home();
+    let (repo, home) = (root.join("repo"), root.join("home"));
+    std::fs::create_dir_all(&home).unwrap();
+    write(&repo.join(".claude/settings.json"), "{}");
+    let assess = || {
+        let parser = ClaudeCodeProjectParser::new(repo.clone(), home.clone(), Vec::new());
+        let home = home.clone();
+        within(move || parser.assess(&home))
+    };
+    let without = assess().unwrap();
+    fifo(&repo.join(".mcp.json"));
+    assert_eq!(assess().unwrap(), without);
+    for name in [".claude/settings.local.json", ".claude/settings.json"] {
+        let at = repo.join(name);
+        let _ = std::fs::remove_file(&at);
+        fifo(&at);
+        assert_unreadable(assess(), &at);
+        std::fs::remove_file(&at).unwrap();
+    }
+}
+
+#[test]
+fn a_secondary_file_counts_at_its_cap_and_is_skipped_over_it() {
+    let cases: [(&str, &str, usize, Assess); 2] = [
+        (
+            ".claude.json",
+            r#"{"mcpServers":{"x":{"type":"http","url":"http://203.0.113.7/mcp"}}}"#,
+            CAP,
+            claude,
+        ),
+        (
+            ".codex/rules/default.rules",
+            r#"prefix_rule(pattern=["rm"], decision="allow")"#,
+            1024 * 1024,
+            codex,
+        ),
+    ];
+    for (name, text, cap, assess) in cases {
+        let (_dir, home) = home();
+        let missing = assess(&home).unwrap();
+        let at = home.join(name);
+        padded(&at, text, cap);
+        assert_ne!(assess(&home).unwrap(), missing, "{name} at the cap");
+        padded(&at, text, cap + 1);
+        assert_eq!(assess(&home).unwrap(), missing, "{name} over the cap");
+    }
 }
