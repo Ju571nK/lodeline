@@ -73,10 +73,7 @@ fn write_new_key_file(out: &Path, bytes: &[u8]) -> Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = match options.open(out) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => anyhow::bail!(
             "{} already exists; keygen does not replace it",
