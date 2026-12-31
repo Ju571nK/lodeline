@@ -1455,6 +1455,43 @@ async fn duplicate_meta_cannot_hide_a_modern_request() {
     assert_eq!(up.count(), 0);
 }
 
+/// A key that differs from a known key only by case is refused like a repeated
+/// key: the upstream might act on the other one.
+#[tokio::test]
+async fn key_case_variants_never_reach_the_upstream() {
+    let up = ok_upstream().await;
+    let rec = Rec::new();
+    let px = start(&up, limits(), Some(rec.clone())).await;
+    let before = up.count();
+    let cases = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","Name":"other"}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"ping","Method":"tools/call"}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"ping","params":{"_Meta":{}}}"#,
+    ];
+    for body in cases {
+        let r = px.post(body).await;
+        assert_eq!(r.status, 400, "{body}");
+        assert_eq!(rpc(&r.body())["error"]["code"], -32600, "{body}");
+    }
+    assert_eq!(up.count(), before, "nothing reached upstream");
+    let all = rec.all();
+    assert_eq!(all.len(), cases.len(), "{all:?}");
+    assert!(
+        all.iter().all(|e| matches!(
+            e,
+            Ev::Obs(Observation::Refused(r)) if r.reason == RefusalKind::InvalidRequest
+                && r.http_status == 400
+        )),
+        "{all:?}"
+    );
+    // an unrelated key in any case still passes
+    let r = px
+        .post(r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","Arguments":{}}}"#)
+        .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(up.count(), before + 1);
+}
+
 /// L2: a second request with an id that is still in flight (same principal and
 /// route) is refused; the first call is untouched.
 #[tokio::test]

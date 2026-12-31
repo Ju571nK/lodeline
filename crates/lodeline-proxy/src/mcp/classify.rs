@@ -1085,6 +1085,89 @@ mod tests {
         ));
     }
 
+    /// A key that differs from a key the classifier reads only by ASCII case
+    /// could be matched by the upstream, so the record would not be what ran.
+    #[test]
+    fn envelope_key_case_variants_are_refused() {
+        for body in [
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","Method":"tools/call"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{},"Params":{"name":"x"}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"ID":2,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","JsonRpc":"2.0","id":1,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{},"Result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{},"ERROR":{}}"#,
+            // the variant alone
+            r#"{"jsonrpc":"2.0","id":1,"Method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","PARAMS":{}}"#,
+            // an escaped spelling is the same key
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","\u004dethod":"tools/call"}"#,
+        ] {
+            for r in [refused(c(body)), refused(m(body).0)] {
+                assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
+                assert_eq!((r.id, r.method), (None, Method::Unknown), "{body}");
+            }
+        }
+    }
+
+    #[test]
+    fn params_key_case_variants_are_refused() {
+        for (method, params) in [
+            ("tools/call", r#"{"name":"echo","Name":"other"}"#),
+            ("tools/call", r#"{"name":"echo","NAME":"other"}"#),
+            ("tools/call", r#"{"Name":"echo"}"#),
+            ("tools/call", r#"{"name":"echo","n\u0041me":"other"}"#),
+            ("tools/call", r#"{"name":"echo","Task":{}}"#),
+            ("tools/list", r#"{"cursor":"a","Cursor":"b"}"#),
+            ("ping", r#"{"_META":{}}"#),
+            (
+                "ping",
+                r#"{"_meta":{},"_Meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}"#,
+            ),
+            (
+                "ping",
+                r#"{"_meta":{"io.modelcontextprotocol/ProtocolVersion":"2026-07-28"}}"#,
+            ),
+            (
+                "notifications/cancelled",
+                r#"{"requestId":1,"requestID":2}"#,
+            ),
+        ] {
+            let id = if method.starts_with("notifications/") {
+                ""
+            } else {
+                r#""id":"q","#
+            };
+            let body = format!(r#"{{"jsonrpc":"2.0",{id}"method":"{method}","params":{params}}}"#);
+            for r in [refused(c(&body)), refused(m(&body).0)] {
+                assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
+                // like a duplicate key, the id is kept for the error reply
+                assert_eq!(r.id.is_some(), !id.is_empty(), "{body}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_uri_case_variant_is_refused_where_uri_is_read() {
+        let body =
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"a","URI":"b"}}"#;
+        assert_eq!(refused(m(body).0).kind, RefusalKind::InvalidRequest);
+        // the legacy path reads no `uri`
+        assert!(matches!(c(body), Message::Request(_)));
+    }
+
+    #[test]
+    fn keys_the_classifier_does_not_read_pass_in_any_case() {
+        for body in [
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"Name":"x","name":"y","Method":"z"},"Arguments":{},"ARGUMENTS":1,"Names":[]},"Extra":1,"extra":2,"meta":{},"Methods":[]}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"_meta":{"ProgressToken":1,"progressToken":2}}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{"Name":1,"Result":2}}"#,
+        ] {
+            for msg in [c(body), m(body).0] {
+                assert!(!matches!(msg, Message::Refused(_)), "{body}: {msg:?}");
+            }
+        }
+    }
+
     #[test]
     fn debug_never_prints_the_tool_name() {
         let r = req(c(
