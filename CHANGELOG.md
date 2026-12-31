@@ -9,7 +9,10 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Fixed
 
-- AI Guard's parsers now refuse to open a config path that is not a regular file, such as a named pipe or a link to a device. A read of a config file stops at a size cap: 16 MiB, or the smaller cap that the file already had. When the file is a user's `settings.json` or `config.toml`, that assessment fails instead of scoring the row, and `lodeline scan` lists the error. The agent reports a file over its cap with `ai_guard_assess_failed` and `parse`.
+- AI Guard's parsers now refuse to open a config path that is not a regular file, such as a named pipe or a link to a device. A read of a config file stops at a size cap: 16 MiB, or the smaller cap that the file already had.
+- A settings, config, server, hook or Codex rules file over its cap now fails the assessment with `parse` instead of being scored without it, and `lodeline scan` lists the error. The same holds for Codex plugin files and the Codex tool cache. Instruction files and skill, subagent and command frontmatter are still read up to 4 MiB and 256 KiB, and a hook script over its cap is still reported as unscanned.
+- When a main settings or config file is a named pipe or a device, the assessment fails as `unreadable`. A main config that is a link to an empty device, such as `/dev/null`, used to read as empty and now fails the assessment. Hook, server and Codex rules files that are not regular files are skipped.
+- This change covers the config parsers. The agent's hashing of a watched path at start-up is not changed by it.
 
 ### Changed
 

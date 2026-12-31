@@ -140,7 +140,11 @@ A control states what a local file says. It does not state what Claude Code enfo
 
 ## Limits
 
-The parsers read regular files. A named pipe, a device or a link to one is not opened. The size cap is 16 MiB for `settings.json`, `settings.local.json`, `.claude.json` and `.mcp.json`, 1 MiB for each managed settings file and 256 KiB for a script that a hook runs. A `CLAUDE.md` or `AGENTS.md` over 4 MiB is scanned up to that size. When the user's `settings.json`, or a project's `.claude/settings.json` or `.claude/settings.local.json`, is refused or over its cap, that row is not scored. The assessment fails, and `lodeline scan` lists the error. The error kind is `parse` for a file over its cap and `unreadable` for the others. A `.claude.json` or `.mcp.json` like that is skipped and the rest of the row is scored. A hook script like that is reported as `external_script_unscanned`.
+The parsers read regular files. A named pipe, a device or a link to one is not opened. The size cap is 16 MiB for `settings.json`, `settings.local.json`, `.claude.json` and `.mcp.json`, 1 MiB for each managed settings file and `managed-mcp.json`, and 256 KiB for a script that a hook runs. A settings file, `.claude.json`, `.mcp.json` or `managed-mcp.json` over its cap fails the assessment: the row is not scored, the error kind is `parse`, and `lodeline scan` lists the error. In a project row, a `managed-mcp.json` over its cap does not hide the project's servers, and the user row reports the error.
+
+When the user's `settings.json`, or a project's `.claude/settings.json` or `.claude/settings.local.json`, is a named pipe or a device, that row is not scored and the error kind is `unreadable`. A `.claude.json`, `.mcp.json` or `managed-mcp.json` like that is skipped and the rest of the row is scored.
+
+A `CLAUDE.md`, `AGENTS.md`, `loop.md` or scheduled task `SKILL.md` over 4 MiB is scanned up to that size. A skill, subagent or command file is read up to 256 KiB for its frontmatter. A hook script over 256 KiB, or one that is a pipe or a device, is reported as `external_script_unscanned`.
 
 The managed readings are checked by unit tests only. The `allowedHttpHookUrls` list from a managed file and the two `block*OutsideWorkingDirectories` keys from a managed file cannot be exercised end to end without a file in the root-owned managed folder.
 
