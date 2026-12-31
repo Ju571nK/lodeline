@@ -18,6 +18,8 @@ pub mod grok;
 pub(crate) mod instruction_scan;
 pub mod mcp_scan;
 pub(crate) mod policy_controls;
+#[cfg(test)]
+pub(crate) mod user_file_read_tests;
 
 use lodeline_core::event::{
     AiGuardControl, AiGuardFinding, AiGuardReason, AiGuardScope, AiTool, ConfigSource,
@@ -424,5 +426,14 @@ mod tests {
         let found = paths_found(&[locked.join("settings.json")]);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(found, Some(true));
+    }
+
+    #[test]
+    fn a_long_instruction_file_is_cut_at_the_cap_on_a_char_boundary() {
+        let d = tempdir().unwrap();
+        let p = d.path().join("AGENTS.md");
+        let head = "a".repeat(INSTRUCTION_FILE_SCAN_CAP - 1);
+        std::fs::write(&p, format!("{head}\u{e9}tail")).unwrap();
+        assert_eq!(read_text_optional(&p).unwrap(), Some(head));
     }
 }
