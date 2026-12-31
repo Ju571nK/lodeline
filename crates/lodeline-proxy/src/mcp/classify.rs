@@ -283,7 +283,13 @@ impl HeaderVersion {
 /// by Unicode rules match them.
 fn is_case_variant(key: &str, keys: &[&str]) -> bool {
     keys.iter().any(|k| {
-        key != *k && (key.eq_ignore_ascii_case(k) || !key.is_ascii() && folded(key).eq(folded(k)))
+        // U+017F and U+212A take more bytes than `s` and `k`, so only a longer
+        // key needs the fold. Its first byte is that of `k` or is not ASCII.
+        key.bytes()
+            .next()
+            .is_some_and(|b| !b.is_ascii() || k.as_bytes()[0].eq_ignore_ascii_case(&b))
+            && key != *k
+            && (key.eq_ignore_ascii_case(k) || key.len() > k.len() && folded(key).eq(folded(k)))
     })
 }
 
@@ -1306,6 +1312,9 @@ mod tests {
                 assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
             }
         }
+        // A variant can start with the non-ASCII letter itself.
+        assert!(is_case_variant("\u{17f}id", &["sid"]));
+        assert!(is_case_variant("\u{212a}ey", &["key"]));
         // Not a spelling of a read key.
         let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","param\u017fx":1,"ta\u017f":1,"nam\u00e9":1,"\u212aame":1}}"#;
         assert!(matches!(c(body), Message::Request(_)));
