@@ -13,7 +13,7 @@ pub fn check_sign_inputs(doc: &PolicyDocument) -> Result<(), PolicyError> {
                 id: t.id.clone(),
                 detail,
             };
-            check_path_tokens(path).map_err(&refuse)?;
+            check_path_tokens(path).map_err(refuse)?;
             if brace_group_spans_folders(path, t.platform) {
                 return Err(refuse(format!(
                     "path {path} has a brace group that spans folders"
