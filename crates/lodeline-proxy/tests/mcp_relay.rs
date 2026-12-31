@@ -1467,6 +1467,7 @@ async fn key_case_variants_never_reach_the_upstream() {
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","Name":"other"}}"#,
         r#"{"jsonrpc":"2.0","id":2,"method":"ping","Method":"tools/call"}"#,
         r#"{"jsonrpc":"2.0","id":3,"method":"ping","params":{"_Meta":{}}}"#,
+        r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo"},"param\u017f":{"name":"other"}}"#,
     ];
     for body in cases {
         let r = px.post(body).await;

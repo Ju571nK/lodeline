@@ -1267,6 +1267,45 @@ mod tests {
         }
     }
 
+    /// U+017F and U+212A fold to `s` and `k` in some JSON readers, so they
+    /// spell a case variant too.
+    #[test]
+    fn non_ascii_case_variants_are_refused() {
+        for body in [
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","param\u017f":{}}"#,
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"param\u{17f}\":{}}",
+            r#"{"jsonrpc":"2.0","j\u017fonrpc":"2.0","id":1,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{},"re\u017fult":{}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","PARAM\u017f":{}}"#,
+        ] {
+            for r in [refused(c(body)), refused(m(body).0)] {
+                assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
+            }
+        }
+        for params in [
+            r#"{"name":"echo","ta\u017fk":{}}"#,
+            r#"{"name":"echo","tas\u212a":{}}"#,
+            r#"{"name":"echo","TA\u017f\u212a":{}}"#,
+            r#"{"name":"echo","cur\u017for":"a"}"#,
+            r#"{"name":"echo","reque\u017ftId":1}"#,
+            r#"{"name":"echo","_meta":{"io.modelcontextprotocol/protocolVer\u017fion":"x"}}"#,
+        ] {
+            let body =
+                format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{params}}}"#);
+            for r in [refused(c(&body)), refused(m(&body).0)] {
+                assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
+            }
+        }
+        // Not a spelling of a read key.
+        for params in
+            [r#"{"name":"echo","param\u017fx":1,"ta\u017f":1,"nam\u00e9":1,"\u212aame":1}"#]
+        {
+            let body =
+                format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{params}}}"#);
+            assert!(matches!(c(&body), Message::Request(_)), "{body}");
+        }
+    }
+
     #[test]
     fn a_uri_case_variant_is_refused_where_uri_is_read() {
         let body =
