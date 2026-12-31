@@ -1088,11 +1088,11 @@ lodeline-sign sign \
   --out signed-policy.json
 ```
 
-On Linux and macOS, `keygen` creates `signing-key.json` with mode 0600, so only
-its owner can read it. On Windows the file takes the access list of its folder,
-so create it in a folder that only your account can read, for example one under
-your user profile. `keygen` does not replace an existing file: give a new key a
-new `--out` path.
+On Linux and macOS, `keygen` creates `signing-key.json` with mode 0600, which
+gives no access to the group or to other users. On Windows the file takes the
+access list of its folder, so create it in a folder that other users cannot
+read, for example one under your user profile. `keygen` does not replace an
+existing file: give a new key a new `--out` path.
 
 Copy `signed-policy.json` to the server's `policy_bundle_path` (section 5). The
 **public** half goes into each agent's keystore — see
