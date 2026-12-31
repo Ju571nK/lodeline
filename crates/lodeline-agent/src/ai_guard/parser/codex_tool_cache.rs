@@ -918,8 +918,8 @@ mod tests {
     }
 
     #[test]
-    fn oversize_cache_file_skipped() {
-        // #148 P1-A — a file over the size cap is skipped before it is read.
+    fn oversize_cache_file_fails() {
+        // #148 P1-A: a file over the size cap is not read past it.
         let home = tempdir().unwrap();
         // Valid JSON with a poisoned tool, padded past the cap with whitespace
         // (trailing whitespace after the closing brace is still valid JSON to
@@ -931,13 +931,10 @@ mod tests {
         body.push('\n');
         body.push_str(&" ".repeat((MAX_CACHE_FILE_BYTES as usize) + 1024));
         write_cache(home.path(), "huge.json", &body);
-        assert!(
-            CodexToolCacheParser::default()
-                .assess(home.path())
-                .unwrap()
-                .is_empty(),
-            "oversize file must be skipped, producing no findings"
-        );
+        assert!(matches!(
+            CodexToolCacheParser::default().assess(home.path()),
+            Err(AssessError::Parse { .. })
+        ));
     }
 
     #[test]

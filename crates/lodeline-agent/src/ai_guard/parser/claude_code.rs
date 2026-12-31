@@ -2825,6 +2825,24 @@ mod tests {
     /// The settings file alone shows Claude Code is in use; with nothing set,
     /// the only posture is the built-in `auto` start mode.
     #[test]
+    fn an_over_cap_managed_mcp_file_fails_the_assessment() {
+        let dir = tempdir().unwrap();
+        let policy = dir.path().join("policy");
+        std::fs::create_dir_all(&policy).unwrap();
+        let at = policy.join("managed-mcp.json");
+        let servers = r#"{"mcpServers":{"m":{"url":"http://203.0.113.7/mcp"}}}"#;
+        let assess = || {
+            let claude = dir.path().join(".claude");
+            let claude_json = dir.path().join(".claude.json");
+            assess_user(&claude, &claude_json, &policy, None)
+        };
+        std::fs::write(&at, servers).unwrap();
+        assert!(!assess().unwrap().is_empty());
+        std::fs::write(&at, format!("{servers}{}", " ".repeat(1024 * 1024))).unwrap();
+        assert!(matches!(assess(), Err(AssessError::Parse { path, .. }) if path == at));
+    }
+
+    #[test]
     fn empty_settings_object_reports_only_built_in_auto() {
         let dir = tempdir().unwrap();
         write_settings(dir.path(), "{}");
