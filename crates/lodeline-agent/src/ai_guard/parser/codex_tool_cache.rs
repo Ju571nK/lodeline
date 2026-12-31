@@ -189,7 +189,7 @@ fn assess_dir(dir: &Path, server_info: bool) -> (Vec<AiGuardReason>, Snapshot, b
     let mut out = Vec::new();
     let mut total_bytes = 0;
     for path in &files {
-        // P1-A — the read stops at the size cap.
+        // P1-A: the read stops at the size cap.
         let text = match super::bounded_read::read_to_string(path, MAX_CACHE_FILE_BYTES) {
             Ok(text) => text,
             Err(error) => {
