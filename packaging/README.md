@@ -148,6 +148,9 @@ lodeline-sign verify \
     --in signed-policy.json
 ```
 
+`keygen` creates `signing-key.json` with mode 0600, so only its owner can read
+it. It does not replace an existing file.
+
 ## Uninstalling
 
 ```sh
