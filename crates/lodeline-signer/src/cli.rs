@@ -22,7 +22,7 @@ pub enum Command {
         /// Stamped into every signed envelope's `signing_pubkey_id`.
         #[arg(long)]
         id: String,
-        /// Output path for the keypair JSON file.
+        /// Output path for the keypair JSON file. It must not exist yet.
         #[arg(long)]
         out: PathBuf,
     },
