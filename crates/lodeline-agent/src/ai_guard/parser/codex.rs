@@ -6711,4 +6711,16 @@ base_url = "https://llm.corp.example/v1"
         keys.sort();
         assert_eq!(keys, ["mcp_servers.acme.http_headers_helper", "notify"]);
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_as_system_requirements_does_not_block() {
+        use crate::ai_guard::parser::user_file_read_tests::{fifo, within};
+        let dir = tempdir().unwrap();
+        fifo(&dir.path().join("requirements.toml"));
+        let system = dir.path().to_path_buf();
+        assert!(!within(move || managed_hooks_only(&system)));
+        let system = dir.path().to_path_buf();
+        assert!(within(move || hooks_feature_enabled(&system, [])));
+    }
 }

@@ -799,4 +799,22 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert!(matches!(out[0], AiGuardReason::SandboxDisabled));
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_or_an_over_cap_on_file_fails_the_assessment() {
+        use crate::ai_guard::parser::user_file_read_tests::{fifo, within};
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("c.json");
+        fifo(&file);
+        let assess = |file: &Path| {
+            let p = rule_with_when(file.to_str().unwrap(), Vec::new());
+            let parser = RulePackParser::new(p).unwrap();
+            within(move || parser.assess(Path::new("/unused")))
+        };
+        assert!(matches!(assess(&file), Err(AssessError::Io { .. })));
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(&file, " ".repeat(16 * 1024 * 1024 + 1)).unwrap();
+        assert!(matches!(assess(&file), Err(AssessError::Parse { .. })));
+    }
 }
