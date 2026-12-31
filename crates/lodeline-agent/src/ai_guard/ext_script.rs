@@ -54,24 +54,9 @@ enum ReadOutcome {
 }
 
 fn read_with_guards(path: &Path) -> ReadOutcome {
-    use std::io::Read;
-
-    let mut file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(_) => return ReadOutcome::Unscannable,
+    let Ok(buf) = super::parser::bounded_read::read(path, MAX_READ_BYTES as u64) else {
+        return ReadOutcome::Unscannable;
     };
-    let mut buf = Vec::with_capacity(MAX_READ_BYTES.min(8192));
-    if file
-        .by_ref()
-        .take((MAX_READ_BYTES as u64) + 1)
-        .read_to_end(&mut buf)
-        .is_err()
-    {
-        return ReadOutcome::Unscannable;
-    }
-    if buf.len() > MAX_READ_BYTES {
-        return ReadOutcome::Unscannable;
-    }
     let prefix_len = buf.len().min(BINARY_DETECT_PREFIX_BYTES);
     if looks_binary(&buf[..prefix_len]) {
         return ReadOutcome::Unscannable;

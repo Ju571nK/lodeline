@@ -1,5 +1,6 @@
 //! Phase 3b.7 — RulePackParser: generic AiGuardParser driven by a RulePack.
 
+use crate::ai_guard::parser::bounded_read;
 use crate::ai_guard::parser::mcp_scan::url_for_evidence;
 use crate::ai_guard::parser::{AiGuardParser, AssessError};
 use crate::ai_guard::rule_pack::matcher::{
@@ -126,15 +127,11 @@ impl AiGuardParser for RulePackParser {
                 });
             };
 
-            let text = match std::fs::read_to_string(&file_path) {
+            let cap = bounded_read::MAX_CONFIG_BYTES;
+            let text = match bounded_read::read_to_string(&file_path, cap) {
                 Ok(s) => s,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(source) => {
-                    return Err(AssessError::Io {
-                        path: file_path,
-                        source,
-                    })
-                }
+                Err(source) => return Err(AssessError::from_read(&file_path, source)),
             };
 
             // Tier-2 gates: every `when` condition must hold (its selector finds

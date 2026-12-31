@@ -166,9 +166,9 @@ fn an_over_cap_codex_hooks_json_is_skipped() {
     let (_dir, home) = home();
     let at = home.join(".codex/hooks.json");
     padded(&at, DESTRUCTIVE, CAP);
-    assert!(!codex(&home).unwrap().is_empty());
+    assert!(super::codex::read_hooks_json(&at).is_some());
     padded(&at, DESTRUCTIVE, CAP + 1);
-    assert_eq!(codex(&home).unwrap(), []);
+    assert_eq!(super::codex::read_hooks_json(&at), None);
 }
 
 #[test]
@@ -251,4 +251,37 @@ fn a_pipe_as_a_hook_script_is_reported_unscanned() {
             script_path: script,
         }]
     );
+}
+
+/// Refused by its file type, so none of the endless stream is read.
+#[test]
+fn a_link_to_dev_zero_is_refused_at_every_kind_of_read() {
+    for (name, assess) in PRIMARY {
+        let (_dir, home) = home();
+        let at = home.join(name);
+        link(&at, "/dev/zero");
+        assert_unreadable(assess(&home), &at);
+    }
+    let (_dir, home) = home();
+    let device = home.join("CLAUDE.md");
+    link(&device, "/dev/zero");
+    let d = device.clone();
+    let refused = within(move || super::bounded_read::read_head(&d, 1));
+    assert_eq!(
+        refused.unwrap_err().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+    let d = device.clone();
+    let out = within(move || {
+        let mut out = Vec::new();
+        super::instruction_scan::scan_file_path(&d, &mut out);
+        out
+    });
+    assert_eq!(out, []);
+    let d = device.clone();
+    let reasons = within(move || scan_hook_script(&d, "PreToolUse"));
+    assert!(matches!(
+        reasons[..],
+        [AiGuardReason::ExternalScriptUnscanned { .. }]
+    ));
 }

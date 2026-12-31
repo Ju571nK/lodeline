@@ -10,7 +10,6 @@
 use super::claude_code::{collect_external_script_paths_from_settings, emit_hook_reasons_allowing};
 use lodeline_core::event::AiGuardReason;
 use serde_json::Value;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Per-kind file budgets. Separate so a flood of agent files cannot push
@@ -389,21 +388,14 @@ fn frontmatter_hooks(path: &Path) -> Option<Value> {
 }
 
 fn read_head(path: &Path) -> Option<String> {
-    let file = match std::fs::File::open(path) {
-        Ok(f) => f,
+    match super::bounded_read::read_head(path, FRONTMATTER_READ_CAP) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
         Err(e) => {
             tracing::warn!(path = %path.display(), error = %e,
                 "claude components: unreadable skill/agent file");
-            return None;
+            None
         }
-    };
-    let mut buf = Vec::new();
-    if let Err(e) = file.take(FRONTMATTER_READ_CAP).read_to_end(&mut buf) {
-        tracing::warn!(path = %path.display(), error = %e,
-            "claude components: unreadable skill/agent file");
-        return None;
     }
-    Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
 /// The text between a leading `---` line and the next `---` line.

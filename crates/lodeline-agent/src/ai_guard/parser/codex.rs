@@ -44,7 +44,6 @@ use crate::ai_guard::parser::{claude_code, codex_plugin_hooks, AiGuardParser, As
 use lodeline_core::event::{
     AiGuardFinding, AiGuardReason, AiGuardScope, AiTool, ConfigLayer, ConfigSource,
 };
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use toml::Value;
 
@@ -202,13 +201,15 @@ impl CodexLayer {
     /// A corrupt `hooks.json` is skipped with a warning, as Codex does.
     fn read(dir: &Path, kind: ConfigLayer) -> Result<Self, AssessError> {
         let path = dir.join("config.toml");
-        let config = match std::fs::read_to_string(&path) {
-            Ok(text) => Some(toml::from_str(&text).map_err(|e| {
-                crate::ai_guard::rule_pack::selector::toml_parse_error(&path, &text, &e)
-            })?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(source) => return Err(AssessError::Io { path, source }),
-        };
+        let config =
+            match super::bounded_read::read_to_string(&path, super::bounded_read::MAX_CONFIG_BYTES)
+            {
+                Ok(text) => Some(toml::from_str(&text).map_err(|e| {
+                    crate::ai_guard::rule_pack::selector::toml_parse_error(&path, &text, &e)
+                })?),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(source) => return Err(AssessError::from_read(&path, source)),
+            };
         Ok(Self {
             dir: dir.to_path_buf(),
             kind,
@@ -345,7 +346,10 @@ pub(super) fn hook_event_key_label(event: &str) -> String {
 /// `hooks.json` has the same `{ "hooks": { <Event>: [...] } }` shape as the
 /// `[hooks]` table, so it is converted and fed to the same emitter.
 pub(super) fn read_hooks_json(path: &Path) -> Option<Value> {
-    let text = match std::fs::read_to_string(path) {
+    let text = match super::bounded_read::read_to_string(
+        path,
+        super::bounded_read::MAX_CONFIG_BYTES,
+    ) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(error) => {
@@ -376,11 +380,14 @@ fn hook_states(config: Option<&Value>) -> Option<&toml::Table> {
 /// Whether the system `requirements.toml` sets `allow_managed_hooks_only`,
 /// which makes Codex skip every plugin hook (`discovery.rs`).
 fn managed_hooks_only(system_dir: &Path) -> bool {
-    std::fs::read_to_string(system_dir.join("requirements.toml"))
-        .ok()
-        .and_then(|text| toml::from_str::<Value>(&text).ok())
-        .and_then(|r| r.get("allow_managed_hooks_only").and_then(Value::as_bool))
-        .unwrap_or(false)
+    super::bounded_read::read_to_string(
+        &system_dir.join("requirements.toml"),
+        super::bounded_read::MAX_CONFIG_BYTES,
+    )
+    .ok()
+    .and_then(|text| toml::from_str::<Value>(&text).ok())
+    .and_then(|r| r.get("allow_managed_hooks_only").and_then(Value::as_bool))
+    .unwrap_or(false)
 }
 
 /// See [`lodeline_core::codex::hooks_disabled_by`]. `configs` is low layer to high.
@@ -389,9 +396,12 @@ fn hooks_feature_enabled<'a>(
     configs: impl IntoIterator<Item = &'a Option<Value>>,
 ) -> bool {
     // A malformed file fails the assessment in `policy_controls`; here it pins nothing.
-    let requirements = std::fs::read_to_string(system_dir.join("requirements.toml"))
-        .ok()
-        .and_then(|text| toml::from_str::<Value>(&text).ok());
+    let requirements = super::bounded_read::read_to_string(
+        &system_dir.join("requirements.toml"),
+        super::bounded_read::MAX_CONFIG_BYTES,
+    )
+    .ok()
+    .and_then(|text| toml::from_str::<Value>(&text).ok());
     let configs: Vec<_> = configs.into_iter().flatten().map(|c| ((), c)).collect();
     // A non-bool value stops Codex from loading at all; like a malformed file, it keeps the hooks.
     !matches!(
@@ -549,13 +559,10 @@ pub(super) fn assess_user_findings(
     // Codex decodes the file lossily, so invalid UTF-8 still loads.
     for name in GLOBAL_AGENTS_MD {
         let path = codex_dir.join(name);
-        let mut bytes = Vec::new();
-        let read = std::fs::File::open(&path).and_then(|f| {
-            f.take(super::INSTRUCTION_FILE_SCAN_CAP as u64)
-                .read_to_end(&mut bytes)
-        });
+        let cap = super::INSTRUCTION_FILE_SCAN_CAP as u64;
+        let bytes = super::bounded_read::read_head(&path, cap).unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes);
-        if read.is_ok() && !text.trim().is_empty() {
+        if !text.trim().is_empty() {
             let mut reasons = Vec::new();
             super::instruction_scan::scan_instruction_file(&path, &text, &mut reasons);
             out.extend(stamp_all(
@@ -1239,16 +1246,11 @@ fn rules_texts(rules_dir: &Path) -> Vec<(PathBuf, String)> {
 
     let mut texts = Vec::new();
     for file in files {
-        match std::fs::metadata(&file) {
-            Ok(m) if m.len() > MAX_RULES_FILE_BYTES => {
-                tracing::warn!(path = %file.display(), bytes = m.len(), "codex rules: file too large, skipped");
-                continue;
+        match super::bounded_read::read_to_string(&file, MAX_RULES_FILE_BYTES) {
+            Ok(text) => texts.push((file, text)),
+            Err(error) => {
+                tracing::warn!(path = %file.display(), %error, "codex rules: file skipped");
             }
-            Ok(_) => {}
-            Err(_) => continue,
-        }
-        if let Ok(text) = std::fs::read_to_string(&file) {
-            texts.push((file, text));
         }
     }
     texts

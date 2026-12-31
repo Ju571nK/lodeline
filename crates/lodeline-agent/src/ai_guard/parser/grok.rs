@@ -70,16 +70,12 @@ fn hooks_in_dir(dir: &Path) -> Value {
 }
 
 fn read_config(path: &Path) -> Result<Option<toml::Value>, AssessError> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(AssessError::Io {
-                path: path.to_path_buf(),
-                source,
-            })
-        }
-    };
+    let text =
+        match super::bounded_read::read_to_string(path, super::bounded_read::MAX_CONFIG_BYTES) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(AssessError::from_read(path, source)),
+        };
     toml::from_str(&text)
         .map(Some)
         .map_err(|e| toml_parse_error(path, &text, &e))

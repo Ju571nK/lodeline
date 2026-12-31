@@ -46,7 +46,6 @@ use crate::ai_guard::tool_surface::{analyze_hidden_text_only, analyze_tool_surfa
 use lodeline_core::event::{AiGuardReason, AiGuardScope, AiTool};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// First-party proxy server name.
@@ -190,31 +189,15 @@ fn assess_dir(dir: &Path, server_info: bool) -> (Vec<AiGuardReason>, Snapshot, b
     let mut out = Vec::new();
     let mut total_bytes = 0;
     for path in &files {
-        // P1-A — size-gate BEFORE reading the file into memory.
-        match std::fs::metadata(path) {
-            Ok(md) if md.len() > MAX_CACHE_FILE_BYTES => {
-                tracing::warn!(
-                    path = %path.display(),
-                    bytes = md.len(),
-                    cap = MAX_CACHE_FILE_BYTES,
-                    "codex tool-cache file exceeds size cap; skipping"
-                );
+        // P1-A — the read stops at the size cap.
+        let text = match super::bounded_read::read_to_string(path, MAX_CACHE_FILE_BYTES) {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "codex tool-cache file skipped");
                 complete = false;
                 continue;
             }
-            Ok(md) if md.is_file() => {}
-            _ => {
-                complete = false;
-                continue;
-            }
-        }
-        let mut text = String::new();
-        let read = std::fs::File::open(path)
-            .and_then(|f| f.take(MAX_CACHE_FILE_BYTES + 1).read_to_string(&mut text));
-        if read.is_err() || text.len() as u64 > MAX_CACHE_FILE_BYTES {
-            complete = false;
-            continue;
-        }
+        };
         total_bytes += text.len();
         if total_bytes > 32 * 1024 * 1024 {
             complete = false;

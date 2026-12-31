@@ -384,17 +384,13 @@ impl Home {
         if !self.contains(path) {
             return None;
         }
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)
-            .ok()?
-            .take(cap + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() as u64 > cap {
-            tracing::warn!(path = %path.display(), cap, "codex plugin file over the size cap; skipped");
-            return None;
+        match super::bounded_read::read(path, cap) {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "codex plugin file skipped");
+                None
+            }
         }
-        Some(bytes)
     }
 }
 
@@ -817,7 +813,7 @@ fn content_hash_with(root: &Path, caps: Caps) -> std::io::Result<String> {
                 return Err(too_big("byte"));
             }
             hash.update(length.to_le_bytes());
-            let mut file = std::fs::File::open(&path)?.take(length.saturating_add(1));
+            let mut file = super::bounded_read::open_regular(&path)?.take(length.saturating_add(1));
             let mut read = 0_u64;
             loop {
                 let count = file.read(&mut buffer)?;

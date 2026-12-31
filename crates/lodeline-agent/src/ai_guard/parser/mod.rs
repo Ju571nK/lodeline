@@ -2,6 +2,7 @@
 //! tool's user-global config and returns the assessed reasons.
 
 pub mod antigravity;
+pub(crate) mod bounded_read;
 pub mod claude_code;
 pub(crate) mod claude_components;
 pub mod claude_desktop;
@@ -224,15 +225,10 @@ pub(crate) fn glob_root_dir(p: &Path) -> PathBuf {
 /// `Io`. Single source of truth so every JSON parser treats a 0-byte config
 /// alike (#131).
 pub(crate) fn read_json_optional(path: &Path) -> Result<Option<Value>, AssessError> {
-    let text = match std::fs::read_to_string(path) {
+    let text = match bounded_read::read_to_string(path, bounded_read::MAX_CONFIG_BYTES) {
         Ok(s) => s,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(AssessError::Io {
-                path: path.to_path_buf(),
-                source,
-            })
-        }
+        Err(source) => return Err(AssessError::from_read(path, source)),
     };
     if text.trim().is_empty() {
         return Ok(None);
@@ -252,30 +248,37 @@ pub(super) const INSTRUCTION_FILE_SCAN_CAP: usize = 4 * 1024 * 1024;
 
 /// Read a UTF-8 text file for content scanning. Symmetric with
 /// `read_json_optional`: NotFound or empty/whitespace-only → `Ok(None)`; other
-/// IO errors → `Err`. The returned string is capped at `INSTRUCTION_FILE_SCAN_CAP`
-/// (truncated at a char boundary, with a warning).
+/// IO errors → `Err`. Only the first `INSTRUCTION_FILE_SCAN_CAP` bytes are read
+/// (cut at a char boundary, with a warning).
 pub(crate) fn read_text_optional(path: &Path) -> Result<Option<String>, AssessError> {
-    let mut text = match std::fs::read_to_string(path) {
-        Ok(s) => s,
+    let cap = INSTRUCTION_FILE_SCAN_CAP;
+    let mut bytes = match bounded_read::read_head(path, cap as u64 + 1) {
+        Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(AssessError::Io {
-                path: path.to_path_buf(),
-                source,
-            })
+        Err(source) => return Err(AssessError::from_read(path, source)),
+    };
+    let cut = bytes.len() > cap;
+    if cut {
+        tracing::warn!(path = %path.display(),
+            "instruction file exceeds scan cap; scanning head only");
+        bytes.truncate(cap);
+    }
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        // The cut can fall inside a character, which ends the text there.
+        Err(e) if cut && e.utf8_error().error_len().is_none() => {
+            let end = e.utf8_error().valid_up_to();
+            let mut bytes = e.into_bytes();
+            bytes.truncate(end);
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+        Err(e) => {
+            let source = io::Error::new(io::ErrorKind::InvalidData, e.utf8_error());
+            return Err(AssessError::from_read(path, source));
         }
     };
     if text.trim().is_empty() {
         return Ok(None);
-    }
-    if text.len() > INSTRUCTION_FILE_SCAN_CAP {
-        let mut end = INSTRUCTION_FILE_SCAN_CAP;
-        while end > 0 && !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        tracing::warn!(path = %path.display(), bytes = text.len(),
-            "instruction file exceeds scan cap; scanning head only");
-        text.truncate(end);
     }
     Ok(Some(text))
 }
@@ -290,6 +293,20 @@ pub enum AssessError {
     },
     #[error("parse {path}: {message}")]
     Parse { path: PathBuf, message: String },
+}
+
+impl AssessError {
+    /// A failed [`bounded_read`]. A file over its size cap is reported as
+    /// `parse`, as `docs/design/assess-failed-signal.md` says.
+    pub(crate) fn from_read(path: &Path, source: io::Error) -> Self {
+        let path = path.to_path_buf();
+        if source.kind() == io::ErrorKind::FileTooLarge {
+            let message = source.to_string();
+            Self::Parse { path, message }
+        } else {
+            Self::Io { path, source }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -426,5 +443,14 @@ mod tests {
         let found = paths_found(&[locked.join("settings.json")]);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(found, Some(true));
+    }
+
+    #[test]
+    fn a_long_instruction_file_is_cut_at_the_cap_on_a_char_boundary() {
+        let d = tempdir().unwrap();
+        let p = d.path().join("AGENTS.md");
+        let head = "a".repeat(INSTRUCTION_FILE_SCAN_CAP - 1);
+        std::fs::write(&p, format!("{head}\u{e9}tail")).unwrap();
+        assert_eq!(read_text_optional(&p).unwrap(), Some(head));
     }
 }

@@ -7,11 +7,10 @@ use lodeline_core::event::AiGuardReason;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::Path;
 
 /// Same memory guard as the MCP baseline; real files are well under 1 MiB.
-const MAX_CLAUDE_JSON_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_CLAUDE_JSON_BYTES: u64 = super::bounded_read::MAX_CONFIG_BYTES;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,15 +46,12 @@ impl<'de> Deserialize<'de> for LenientProject {
 /// file yields no servers: it must not blind the settings checks, and the
 /// error text is not logged because it can quote file content.
 pub(crate) fn read(path: &Path) -> ClaudeJsonMcp {
-    let mut bytes = Vec::new();
-    let read = std::fs::File::open(path)
-        .and_then(|f| f.take(MAX_CLAUDE_JSON_BYTES + 1).read_to_end(&mut bytes));
-    match read {
-        Ok(_) if bytes.len() as u64 > MAX_CLAUDE_JSON_BYTES => {
+    match super::bounded_read::read(path, MAX_CLAUDE_JSON_BYTES) {
+        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
             tracing::warn!(path = %path.display(), "claude code: .claude.json exceeds size cap; MCP servers not scanned");
             ClaudeJsonMcp::default()
         }
-        Ok(_) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
             tracing::warn!(path = %path.display(), "claude code: unparsable .claude.json; MCP servers not scanned");
             ClaudeJsonMcp::default()
         }),

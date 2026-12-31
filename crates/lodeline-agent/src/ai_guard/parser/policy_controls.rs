@@ -5,7 +5,7 @@ use super::AssessError;
 use crate::ai_guard::rule_pack::selector::toml_parse_error;
 use lodeline_core::event::AiGuardControl;
 use serde_json::Value;
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const MAX_POLICY_BYTES: u64 = 1024 * 1024;
@@ -132,30 +132,11 @@ pub(super) fn claude_managed_mcp(dir: &Path) -> Option<Value> {
 }
 
 fn read_policy(path: &Path) -> Result<Option<String>, AssessError> {
-    let file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(AssessError::Io {
-                path: path.into(),
-                source,
-            })
-        }
-    };
-    let mut text = String::new();
-    file.take(MAX_POLICY_BYTES + 1)
-        .read_to_string(&mut text)
-        .map_err(|source| AssessError::Io {
-            path: path.into(),
-            source,
-        })?;
-    if text.len() as u64 > MAX_POLICY_BYTES {
-        return Err(AssessError::Parse {
-            path: path.into(),
-            message: "policy exceeds 1 MiB limit".into(),
-        });
+    match super::bounded_read::read_to_string(path, MAX_POLICY_BYTES) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(AssessError::from_read(path, source)),
     }
-    Ok(Some(text))
 }
 
 fn dotted<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
