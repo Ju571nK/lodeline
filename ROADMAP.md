@@ -6,7 +6,7 @@ merge SHA for each shipped phase.
 
 ## Status
 
-- **0.26.x, alpha.** The latest release is 0.26.0 (2026-12-10). The event
+- **0.27.x, alpha.** The latest release is 0.27.0 (2026-12-31). The event
   schema and CLI surface can still change between minor releases.
   `schema_version` in every event lets downstream consumers detect this.
 - **Platforms.** macOS, Linux and Windows at runtime. Some Linux refinements are marked
