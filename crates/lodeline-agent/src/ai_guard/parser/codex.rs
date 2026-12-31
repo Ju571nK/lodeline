@@ -200,31 +200,47 @@ impl CodexLayer {
     /// A corrupt `config.toml` is an error: Codex will not start against it.
     /// A corrupt `hooks.json` is skipped with a warning, as Codex does.
     fn read(dir: &Path, kind: ConfigLayer) -> Result<Self, AssessError> {
-        let path = dir.join("config.toml");
-        let config =
-            match super::bounded_read::read_to_string(&path, super::bounded_read::MAX_CONFIG_BYTES)
-            {
-                Ok(text) => Some(toml::from_str(&text).map_err(|e| {
-                    crate::ai_guard::rule_pack::selector::toml_parse_error(&path, &text, &e)
-                })?),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(source) => return Err(AssessError::from_read(&path, source)),
-            };
         Ok(Self {
+            config: Self::read_config(dir)?,
+            json_hooks: read_hooks_json(&dir.join(HOOKS_JSON))?,
             dir: dir.to_path_buf(),
             kind,
-            config,
-            json_hooks: read_hooks_json(&dir.join(HOOKS_JSON)),
         })
     }
 
-    fn read_lenient(dir: &Path, kind: ConfigLayer) -> Self {
-        Self::read(dir, kind.clone()).unwrap_or_else(|_| Self {
+    fn read_config(dir: &Path) -> Result<Option<Value>, AssessError> {
+        let path = dir.join("config.toml");
+        match super::bounded_read::read_to_string(&path, super::bounded_read::MAX_CONFIG_BYTES) {
+            Ok(text) => toml::from_str(&text).map(Some).map_err(|e| {
+                crate::ai_guard::rule_pack::selector::toml_parse_error(&path, &text, &e)
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(AssessError::from_read(&path, source)),
+        }
+    }
+
+    /// Skips a file it cannot use, except one over its size cap.
+    fn read_skipping_corrupt(dir: &Path, kind: ConfigLayer) -> Result<Self, AssessError> {
+        let config = match Self::read_config(dir) {
+            Err(e) if e.is_over_cap() => return Err(e),
+            config => config.ok().flatten(),
+        };
+        Ok(Self {
+            config,
+            json_hooks: read_hooks_json(&dir.join(HOOKS_JSON))?,
             dir: dir.to_path_buf(),
             kind,
-            config: None,
-            json_hooks: read_hooks_json(&dir.join(HOOKS_JSON)),
         })
+    }
+
+    /// Skips any file it cannot use, for lookups that score nothing themselves.
+    fn read_lenient(dir: &Path, kind: ConfigLayer) -> Self {
+        Self {
+            config: Self::read_config(dir).ok().flatten(),
+            json_hooks: read_hooks_json(&dir.join(HOOKS_JSON)).ok().flatten(),
+            dir: dir.to_path_buf(),
+            kind,
+        }
     }
 
     fn source(&self, file: &Path) -> ConfigSource {
@@ -345,26 +361,27 @@ pub(super) fn hook_event_key_label(event: &str) -> String {
 
 /// `hooks.json` has the same `{ "hooks": { <Event>: [...] } }` shape as the
 /// `[hooks]` table, so it is converted and fed to the same emitter.
-pub(super) fn read_hooks_json(path: &Path) -> Option<Value> {
-    let text = match super::bounded_read::read_to_string(
-        path,
-        super::bounded_read::MAX_CONFIG_BYTES,
-    ) {
+pub(super) fn read_hooks_json(path: &Path) -> Result<Option<Value>, AssessError> {
+    let cap = super::bounded_read::MAX_CONFIG_BYTES;
+    let text = match super::bounded_read::read_to_string(path, cap) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+            return Err(AssessError::from_read(path, e))
+        }
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "codex hooks.json unreadable; skipped");
-            return None;
+            return Ok(None);
         }
     };
     let parsed = serde_json::from_str::<serde_json::Value>(&text)
         .map_err(|e| e.to_string())
         .and_then(|json| Value::try_from(json).map_err(|e| e.to_string()));
     match parsed {
-        Ok(value) => Some(value),
+        Ok(value) => Ok(Some(value)),
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "codex hooks.json invalid; skipped");
-            None
+            Ok(None)
         }
     }
 }
@@ -534,7 +551,7 @@ pub(super) fn assess_user_findings(
         if !managed_hooks_only(system_dir) {
             let states = hook_states(user.config.as_ref());
             let candidates = codex_plugin_hooks::candidates(codex_dir, effective.as_ref(), states);
-            let plugins = codex_plugin_hooks::load(codex_dir, &candidates);
+            let plugins = codex_plugin_hooks::load(codex_dir, &candidates)?;
             out.extend(codex_plugin_hooks::plugin_findings(
                 codex_dir, &plugins, states, home,
             ));
@@ -553,7 +570,7 @@ pub(super) fn assess_user_findings(
     }
     // #200 — standing command approvals, which live outside config.toml.
     // System rules are managed and always load.
-    emit_rules_reasons(&[system, user], &mut out);
+    emit_rules_reasons(&[system, user], &mut out)?;
     // #200 — Codex reads the first non-empty file of these two as the global
     // instructions (`codex-home/src/instructions/mod.rs`, rust-v0.166.0).
     // Codex decodes the file lossily, so invalid UTF-8 still loads.
@@ -1014,15 +1031,19 @@ pub(super) const MAX_STANDING_APPROVAL_REASONS: usize = 32;
 /// rust-v0.166.0). It is reported as the bare host under the same cap.
 ///
 /// A finding names the first rules file, in layer order, that yields it.
-fn emit_rules_reasons(layers: &[&CodexLayer], out: &mut Vec<AiGuardFinding>) {
-    let files: Vec<(ConfigSource, String)> = layers
-        .iter()
-        .flat_map(|layer| {
-            rules_texts(&layer.dir.join("rules"))
+fn emit_rules_reasons(
+    layers: &[&CodexLayer],
+    out: &mut Vec<AiGuardFinding>,
+) -> Result<(), AssessError> {
+    let mut files: Vec<(ConfigSource, String)> = Vec::new();
+    for layer in layers {
+        let texts = rules_texts(&layer.dir.join("rules"))?;
+        files.extend(
+            texts
                 .into_iter()
-                .map(|(file, text)| (layer.source(&file), text))
-        })
-        .collect();
+                .map(|(file, text)| (layer.source(&file), text)),
+        );
+    }
     let texts: Vec<String> = files.iter().map(|(_, text)| text.clone()).collect();
     let allowed: Vec<Vec<String>> = texts
         .iter()
@@ -1075,6 +1096,7 @@ fn emit_rules_reasons(layers: &[&CodexLayer], out: &mut Vec<AiGuardFinding>) {
             reason: AiGuardReason::PermissionsAllowBroad { rule },
         });
     }
+    Ok(())
 }
 
 /// #200: prefixes Codex refuses to offer as a standing approval because the
@@ -1231,9 +1253,9 @@ fn program_basename(word: &str) -> String {
 
 /// The `.rules` files in one `rules/` dir, at most `MAX_RULES_FILES`, with
 /// their paths.
-fn rules_texts(rules_dir: &Path) -> Vec<(PathBuf, String)> {
+fn rules_texts(rules_dir: &Path) -> Result<Vec<(PathBuf, String)>, AssessError> {
     let Ok(entries) = std::fs::read_dir(rules_dir) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     // Sort for deterministic emission order across platforms.
     let mut files: Vec<PathBuf> = entries
@@ -1248,12 +1270,15 @@ fn rules_texts(rules_dir: &Path) -> Vec<(PathBuf, String)> {
     for file in files {
         match super::bounded_read::read_to_string(&file, MAX_RULES_FILE_BYTES) {
             Ok(text) => texts.push((file, text)),
+            Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+                return Err(AssessError::from_read(&file, e))
+            }
             Err(error) => {
                 tracing::warn!(path = %file.display(), %error, "codex rules: file skipped");
             }
         }
     }
-    texts
+    Ok(texts)
 }
 
 /// Strip `#` comments that are outside string literals. Without this,
@@ -2285,22 +2310,22 @@ impl CodexProjectParser {
             return Ok(out);
         }
         let mut all = [
-            CodexLayer::read_lenient(system_dir, ConfigLayer::System),
-            CodexLayer::read_lenient(codex_dir, ConfigLayer::User),
+            CodexLayer::read_skipping_corrupt(system_dir, ConfigLayer::System)?,
+            CodexLayer::read_skipping_corrupt(codex_dir, ConfigLayer::User)?,
             CodexLayer::read(&self.repo_root.join(".codex"), ConfigLayer::Project)?,
         ];
         if self.is_marked_untrusted(&all[1]) {
             self.scan_agents_md(&mut out);
             return Ok(out);
         }
-        self.assess_project_layer(system_dir, &all, home_dir, &mut out);
+        self.assess_project_layer(system_dir, &all, home_dir, &mut out)?;
         // #200. Codex layers every `.codex/` from the project root down to the
         // folder a session starts in. That folder is runtime state, so each
         // subfolder layer is assessed on its own over the same system and user
         // layers. A corrupt subfolder file is skipped, as for hooks.json.
         for dir in self.subfolder_layer_dirs(codex_dir) {
-            all[2] = CodexLayer::read_lenient(dir, ConfigLayer::Project);
-            self.assess_project_layer(system_dir, &all, home_dir, &mut out);
+            all[2] = CodexLayer::read_skipping_corrupt(dir, ConfigLayer::Project)?;
+            self.assess_project_layer(system_dir, &all, home_dir, &mut out)?;
         }
         // #146. AGENTS.md is Codex's first-class instruction file.
         self.scan_agents_md(&mut out);
@@ -2313,7 +2338,7 @@ impl CodexProjectParser {
         all: &[CodexLayer; 3],
         home_dir: &Path,
         out: &mut Vec<AiGuardFinding>,
-    ) {
+    ) -> Result<(), AssessError> {
         let [system, user, layer] = all;
         let layers = std::slice::from_ref(layer);
         // #200: scored for a trusted folder and for one with no trust entry:
@@ -2367,7 +2392,8 @@ impl CodexProjectParser {
             }
             out.extend(stamp_all(reasons, Some(layer.config_source())));
         }
-        emit_rules_reasons(&[layer], out);
+        emit_rules_reasons(&[layer], out)?;
+        Ok(())
     }
 }
 

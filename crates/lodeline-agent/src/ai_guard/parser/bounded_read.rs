@@ -8,6 +8,9 @@ use std::path::Path;
 /// The cap for a config file that has no smaller one of its own.
 pub(crate) const MAX_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
 
+/// How the error for a file over its cap ends.
+pub(crate) const OVER_CAP: &str = "byte size cap";
+
 /// Open `path` for reading only if it is a regular file.
 pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     // Checked before the open, so that a device is never opened.
@@ -58,7 +61,7 @@ pub(crate) fn read(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
     if bytes.len() as u64 > cap {
         return Err(io::Error::new(
             io::ErrorKind::FileTooLarge,
-            format!("over the {cap} byte size cap"),
+            format!("over the {cap} {OVER_CAP}"),
         ));
     }
     Ok(bytes)

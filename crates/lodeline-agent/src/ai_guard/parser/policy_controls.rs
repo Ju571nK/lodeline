@@ -112,21 +112,22 @@ pub(super) fn claude_paths(dir: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// #199 — `managed-mcp.json` under `dir`. A missing, unreadable, oversized or
+/// #199: `managed-mcp.json` under `dir`. A missing, unreadable or
 /// malformed file reads as not deployed, so the user's servers stay scored.
 /// The error is not logged because it can quote file content.
 // shortcut: Claude Code treats an unreadable, empty or non-object file as
 // present and exclusive, so the user's and project's servers over-report here;
 // return a present-but-empty set if that shows up as noise.
-pub(super) fn claude_managed_mcp(dir: &Path) -> Option<Value> {
+pub(super) fn claude_managed_mcp(dir: &Path) -> Result<Option<Value>, AssessError> {
     let path = dir.join("managed-mcp.json");
     let parsed = read_policy(&path).map(|text| text.map(|t| serde_json::from_str::<Value>(&t)));
     match parsed {
-        Ok(None) => None,
-        Ok(Some(Ok(value))) if value.is_object() => Some(value),
+        Ok(None) => Ok(None),
+        Ok(Some(Ok(value))) if value.is_object() => Ok(Some(value)),
+        Err(error) if error.is_over_cap() => Err(error),
         _ => {
             tracing::warn!(path = %path.display(), "claude code: unreadable managed-mcp.json; treated as not deployed");
-            None
+            Ok(None)
         }
     }
 }

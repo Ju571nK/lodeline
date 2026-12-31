@@ -85,7 +85,7 @@ fn same_script_finding(a: &AiGuardReason, b: &AiGuardReason) -> bool {
     }
 }
 
-/// Cursor skips a `hooks.json` it cannot parse (it also accepts JSONC, which
+/// An over-cap `hooks.json` is an error. Cursor skips a `hooks.json` it cannot parse (it also accepts JSONC, which
 /// strict JSON rejects), so one is skipped here too rather than failing the
 /// MCP findings beside it, as Codex `hooks.json` is. `run_dir` is where Cursor
 /// runs these hooks (https://cursor.com/docs/hooks), so a relative script is
@@ -95,7 +95,7 @@ fn emit_hook_reasons(
     home: Option<&Path>,
     run_dir: &Path,
     out: &mut Vec<AiGuardReason>,
-) {
+) -> Result<(), AssessError> {
     match super::read_json_optional(path) {
         Ok(Some(val)) => {
             let mut kept: Vec<AiGuardReason> = Vec::new();
@@ -115,8 +115,10 @@ fn emit_hook_reasons(
             out.extend(kept);
         }
         Ok(None) => {}
+        Err(error) if error.is_over_cap() => return Err(error),
         Err(error) => tracing::warn!(path = %path.display(), %error, "cursor hooks.json skipped"),
     }
+    Ok(())
 }
 
 fn external_script_paths(hooks_json: &Path, hooks_dir: &Path, run_dir: &Path) -> Vec<PathBuf> {
@@ -155,9 +157,9 @@ fn assess_user(
         Some(home_dir),
         &cursor,
         &mut out,
-    );
+    )?;
     let enterprise_dir = enterprise_hooks.parent().unwrap_or(Path::new(""));
-    emit_hook_reasons(enterprise_hooks, Some(home_dir), enterprise_dir, &mut out);
+    emit_hook_reasons(enterprise_hooks, Some(home_dir), enterprise_dir, &mut out)?;
     Ok(out)
 }
 
@@ -255,7 +257,7 @@ impl AiGuardParser for CursorProjectParser {
                 Some(home),
                 &self.repo_root,
                 &mut out,
-            );
+            )?;
         }
         // #146 — instruction files.
         super::instruction_scan::scan_file_path(&self.repo_root.join(".cursorrules"), &mut out);

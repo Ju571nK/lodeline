@@ -307,6 +307,12 @@ impl AssessError {
             Self::Io { path, source }
         }
     }
+
+    /// A reader that skips a file it cannot use still reports one over its
+    /// size cap, because padding would otherwise hide what the file holds.
+    pub(crate) fn is_over_cap(&self) -> bool {
+        matches!(self, Self::Parse { message, .. } if message.ends_with(bounded_read::OVER_CAP))
+    }
 }
 
 #[cfg(test)]

@@ -203,12 +203,12 @@ fn assess_user(
 
     let base = super::read_json_optional(&base_path)?;
     let components = super::claude_components::component_hooks(claude);
-    let claude_json = super::claude_json::read(claude_json);
+    let claude_json = super::claude_json::read(claude_json)?;
     let claude_json_servers = claude_json.servers();
     // An unreadable managed file counts as absent here; the controls channel
     // reports its error.
     let managed = super::policy_controls::claude_managed_settings(policy_dir).ok();
-    let managed_mcp = super::policy_controls::claude_managed_mcp(policy_dir);
+    let managed_mcp = super::policy_controls::claude_managed_mcp(policy_dir)?;
     let managed_servers = managed_mcp_servers(managed_mcp.as_ref(), managed.as_ref());
     // Managed hooks, rules, classifier lists or servers apply to every
     // session, so they are scored even when the user has configured nothing.
@@ -2226,15 +2226,20 @@ fn assess_project_skipping(
     // #199: the repository root's copy wins a key both files set, and the
     // permission lists of both apply. That file belongs to another checkout,
     // so a broken copy is ignored rather than failing this project's score.
-    let shared = shared_local_settings(repo_root, &skip_homes).and_then(|path| {
-        super::read_json_optional(&path).unwrap_or_else(|e| {
-            tracing::warn!(
-                file = %path.display(), error = %e,
-                "claude project: ignoring unreadable repository-root settings.local.json"
-            );
-            None
-        })
-    });
+    let shared = match shared_local_settings(repo_root, &skip_homes) {
+        Some(path) => match super::read_json_optional(&path) {
+            Ok(value) => value,
+            Err(e) if e.is_over_cap() => return Err(e),
+            Err(e) => {
+                tracing::warn!(
+                    file = %path.display(), error = %e,
+                    "claude project: ignoring unreadable repository-root settings.local.json"
+                );
+                None
+            }
+        },
+        None => None,
+    };
     let local = match local {
         Some(local) => Some(merge_overlay(local, shared)),
         None => shared,
@@ -2261,6 +2266,7 @@ fn assess_project_skipping(
     // also fails on — there the `?` propagation is correct.)
     let mcp_json = match super::read_json_optional(&repo_root.join(".mcp.json")) {
         Ok(v) => v,
+        Err(e) if e.is_over_cap() => return Err(e),
         Err(e) => {
             tracing::warn!(
                 repo = %repo_root.display(), error = %e,
@@ -2344,7 +2350,11 @@ fn assess_project_skipping(
     emit_start_mode_reason(start, &mut out);
     // #199: a deployed `managed-mcp.json` takes exclusive control, so no
     // project server loads.
-    let exclusive = super::policy_controls::claude_managed_mcp(policy_dir).is_some();
+    // An over-cap file fails the user row; here the project's servers count.
+    let exclusive = matches!(
+        super::policy_controls::claude_managed_mcp(policy_dir),
+        Ok(Some(_))
+    );
     if !exclusive {
         emit_project_mcp_reasons(&merged, mcp_json.as_ref(), &mut out);
     }

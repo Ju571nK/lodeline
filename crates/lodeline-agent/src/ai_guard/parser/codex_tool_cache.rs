@@ -69,6 +69,8 @@ const MAX_REASONS: usize = 50;
 /// A legitimate tool cache is KB-sized; a multi-MB file is anomalous attacker
 /// cost. Checked via `fs::metadata` len BEFORE the read.
 const MAX_CACHE_FILE_BYTES: u64 = 8 * 1024 * 1024;
+/// The cap for the files of one cache folder together.
+const MAX_CACHE_DIR_BYTES: usize = 32 * 1024 * 1024;
 
 /// #148 P1-A — cap the number of `tools[]` entries processed per file. Beyond
 /// this we warn and stop scanning the rest of that file's array.
@@ -127,9 +129,9 @@ impl AiGuardParser for CodexToolCacheParser {
 
     fn assess(&self, home_dir: &Path) -> Result<Vec<AiGuardReason>, AssessError> {
         let dir = cache_dir(home_dir, self.codex_home.as_deref());
-        let (mut reasons, mut snapshot, tools_complete) = assess_dir(&dir, false);
+        let (mut reasons, mut snapshot, tools_complete) = assess_dir(&dir, false)?;
         let (server_reasons, server_snapshot, server_complete) =
-            assess_dir(&dir.with_file_name("codex_apps_server_info"), true);
+            assess_dir(&dir.with_file_name("codex_apps_server_info"), true)?;
         reasons.extend(server_reasons);
         snapshot.extend(server_snapshot);
         if let Some(path) = &self.baseline_path {
@@ -146,15 +148,18 @@ impl AiGuardParser for CodexToolCacheParser {
     }
 }
 
-/// Analyze every `*.json` snapshot in `dir`. Defensive throughout: a missing
-/// dir, an unreadable file, an oversized file, or malformed JSON contributes
-/// nothing (never an error, never a panic). Tools are deduped by
+/// Analyze every `*.json` snapshot in `dir`. A missing dir, an unreadable file
+/// or malformed JSON contributes nothing; a file or folder over its size cap is
+/// an error, never a panic. Tools are deduped by
 /// `(server_name, normalized tool.name)` across all snapshots.
 ///
 /// #148 P1-A — DoS bounds are applied BEFORE cost: a file is size-checked
 /// before it is read, per-file entry count is capped, and schema flattening is
 /// depth- and length-bounded. Fields are length-capped inside the detectors.
-fn assess_dir(dir: &Path, server_info: bool) -> (Vec<AiGuardReason>, Snapshot, bool) {
+fn assess_dir(
+    dir: &Path,
+    server_info: bool,
+) -> Result<(Vec<AiGuardReason>, Snapshot, bool), AssessError> {
     let mut complete = true;
     // Deterministic order: sort file paths, then dedupe tools by a sorted key.
     let mut files: Vec<PathBuf> = match std::fs::read_dir(dir) {
@@ -169,11 +174,11 @@ fn assess_dir(dir: &Path, server_info: bool) -> (Vec<AiGuardReason>, Snapshot, b
             .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("json"))
             .collect(),
         Err(e) => {
-            return (
+            return Ok((
                 Vec::new(),
                 Snapshot::new(),
                 e.kind() == std::io::ErrorKind::NotFound,
-            )
+            ))
         }
     };
     files.sort();
@@ -192,6 +197,9 @@ fn assess_dir(dir: &Path, server_info: bool) -> (Vec<AiGuardReason>, Snapshot, b
         // P1-A: the read stops at the size cap.
         let text = match super::bounded_read::read_to_string(path, MAX_CACHE_FILE_BYTES) {
             Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+                return Err(AssessError::from_read(path, e))
+            }
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "codex tool-cache file skipped");
                 complete = false;
@@ -199,9 +207,15 @@ fn assess_dir(dir: &Path, server_info: bool) -> (Vec<AiGuardReason>, Snapshot, b
             }
         };
         total_bytes += text.len();
-        if total_bytes > 32 * 1024 * 1024 {
-            complete = false;
-            break;
+        if total_bytes > MAX_CACHE_DIR_BYTES {
+            let over = std::io::Error::new(
+                std::io::ErrorKind::FileTooLarge,
+                format!(
+                    "over the {MAX_CACHE_DIR_BYTES} {}",
+                    super::bounded_read::OVER_CAP
+                ),
+            );
+            return Err(AssessError::from_read(path, over));
         }
         let Ok(root) = serde_json::from_str::<Value>(&text) else {
             complete = false;
@@ -290,7 +304,7 @@ fn assess_dir(dir: &Path, server_info: bool) -> (Vec<AiGuardReason>, Snapshot, b
 
     // Cross-tool: name shadowing across distinct third-party servers.
     out.extend(name_shadow_reasons(&tools));
-    (out, snapshot, complete)
+    Ok((out, snapshot, complete))
 }
 
 fn insert_fingerprint(snapshot: &mut Snapshot, key: String, fp: ToolFingerprint) {

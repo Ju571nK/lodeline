@@ -42,25 +42,26 @@ impl<'de> Deserialize<'de> for LenientProject {
     }
 }
 
-/// Read Claude Code's `.claude.json` at `path`. A missing, oversized, unreadable or malformed
+/// Read Claude Code's `.claude.json` at `path`. A missing, unreadable or malformed
 /// file yields no servers: it must not blind the settings checks, and the
-/// error text is not logged because it can quote file content.
-pub(crate) fn read(path: &Path) -> ClaudeJsonMcp {
-    match super::bounded_read::read(path, MAX_CLAUDE_JSON_BYTES) {
-        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
-            tracing::warn!(path = %path.display(), "claude code: .claude.json exceeds size cap; MCP servers not scanned");
-            ClaudeJsonMcp::default()
-        }
+/// error text is not logged because it can quote file content. A file over the
+/// size cap is an error, because padding would otherwise hide its servers.
+pub(crate) fn read(path: &Path) -> Result<ClaudeJsonMcp, super::AssessError> {
+    let servers = match super::bounded_read::read(path, MAX_CLAUDE_JSON_BYTES) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
             tracing::warn!(path = %path.display(), "claude code: unparsable .claude.json; MCP servers not scanned");
             ClaudeJsonMcp::default()
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => ClaudeJsonMcp::default(),
+        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+            return Err(super::AssessError::from_read(path, e))
+        }
         Err(_) => {
             tracing::warn!(path = %path.display(), "claude code: unreadable .claude.json; MCP servers not scanned");
             ClaudeJsonMcp::default()
         }
-    }
+    };
+    Ok(servers)
 }
 
 impl ClaudeJsonMcp {
