@@ -19,7 +19,7 @@ pub mod grok;
 pub(crate) mod instruction_scan;
 pub mod mcp_scan;
 pub(crate) mod policy_controls;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) mod user_file_read_tests;
 
 use lodeline_core::event::{

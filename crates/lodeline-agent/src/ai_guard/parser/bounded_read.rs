@@ -21,14 +21,17 @@ fn open_checked(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // Without this, opening a pipe waits for a writer.
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
-    }
+    non_blocking(&mut options);
     let file = options.open(path)?;
     require_regular(&file.metadata()?)?;
     Ok(file)
+}
+
+#[cfg(unix)]
+fn non_blocking(options: &mut OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Without this, opening a pipe waits for a writer.
+    options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
 }
 
 fn require_regular(metadata: &std::fs::Metadata) -> io::Result<()> {

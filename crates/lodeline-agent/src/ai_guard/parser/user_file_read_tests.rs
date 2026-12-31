@@ -2,6 +2,8 @@
 //! Every read here runs on its own thread with a deadline, so a reader that
 //! blocks fails the test instead of hanging the suite.
 
+#![cfg(unix)]
+
 use super::claude_code::{ClaudeCodeParser, ClaudeCodeProjectParser};
 use super::claude_desktop::ClaudeDesktopParser;
 use super::codex::CodexParser;
