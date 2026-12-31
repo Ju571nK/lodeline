@@ -10,7 +10,8 @@ use std::borrow::Cow;
 use std::fmt;
 
 use lodeline_proxy_api::is_valid_tool_name;
-use serde::de::{self, Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::de::value::StrDeserializer;
+use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
@@ -276,6 +277,138 @@ impl HeaderVersion {
 
 // ----------------------------------------------------------------- wire probes
 
+/// A key that is one of `keys` in another letter case. The upstream could match
+/// it where this module does not, so the message is refused like one with a
+/// repeated key. U+017F and U+212A count as `s` and `k`: readers that fold case
+/// by Unicode rules match them.
+fn is_case_variant(key: &str, keys: &[&str]) -> bool {
+    keys.iter().any(|k| {
+        // U+017F and U+212A take more bytes than `s` and `k`, so only a longer
+        // key needs the fold. Its first byte is that of `k` or is not ASCII.
+        key.bytes()
+            .next()
+            .is_some_and(|b| !b.is_ascii() || k.as_bytes()[0].eq_ignore_ascii_case(&b))
+            && key != *k
+            && (key.eq_ignore_ascii_case(k) || key.len() > k.len() && folded(key).eq(folded(k)))
+    })
+}
+
+fn folded(s: &str) -> impl Iterator<Item = char> + '_ {
+    s.chars().map(|c| match c {
+        '\u{17f}' => 's',
+        '\u{212a}' => 'k',
+        c => c.to_ascii_lowercase(),
+    })
+}
+
+const META_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+
+/// Deserializes a derived struct and refuses a case variant of any of its
+/// field names, which serde would otherwise skip as unknown.
+struct ExactKeys<D>(D);
+
+impl<'de, D: Deserializer<'de>> Deserializer<'de> for ExactKeys<D> {
+    type Error = D::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, v: V) -> Result<V::Value, D::Error> {
+        self.0.deserialize_any(v)
+    }
+
+    fn deserialize_struct<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, D::Error> {
+        self.0
+            .deserialize_struct(name, fields, ExactVisitor { visitor, fields })
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf option
+        unit unit_struct newtype_struct seq tuple tuple_struct map enum identifier ignored_any
+    }
+}
+
+struct ExactVisitor<V> {
+    visitor: V,
+    fields: &'static [&'static str],
+}
+
+impl<'de, V: Visitor<'de>> Visitor<'de> for ExactVisitor<V> {
+    type Value = V::Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.visitor.expecting(f)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<V::Value, A::Error> {
+        self.visitor.visit_map(ExactMap {
+            map,
+            fields: self.fields,
+        })
+    }
+}
+
+struct ExactMap<A> {
+    map: A,
+    fields: &'static [&'static str],
+}
+
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for ExactMap<A> {
+    type Error = A::Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, A::Error> {
+        self.map.next_key_seed(ExactKey {
+            seed,
+            fields: self.fields,
+        })
+    }
+
+    fn next_value_seed<S: DeserializeSeed<'de>>(&mut self, seed: S) -> Result<S::Value, A::Error> {
+        self.map.next_value_seed(seed)
+    }
+}
+
+struct ExactKey<K> {
+    seed: K,
+    fields: &'static [&'static str],
+}
+
+impl<'de, K: DeserializeSeed<'de>> DeserializeSeed<'de> for ExactKey<K> {
+    type Value = K::Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<K::Value, D::Error> {
+        d.deserialize_str(self)
+    }
+}
+
+impl<'de, K: DeserializeSeed<'de>> Visitor<'de> for ExactKey<K> {
+    type Value = K::Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an object key")
+    }
+
+    fn visit_str<E: de::Error>(self, key: &str) -> Result<K::Value, E> {
+        if is_case_variant(key, self.fields) {
+            return Err(E::custom("key case"));
+        }
+        self.seed.deserialize(StrDeserializer::new(key))
+    }
+}
+
+/// `serde_json::from_slice`, with `ExactKeys` around the struct.
+fn exact_from_slice<'a, T: Deserialize<'a>>(json: &'a [u8]) -> serde_json::Result<T> {
+    let mut d = serde_json::Deserializer::from_slice(json);
+    let v = T::deserialize(ExactKeys(&mut d))?;
+    d.end()?;
+    Ok(v)
+}
+
 /// A field whose value is irrelevant but whose presence matters (a JSON `null`
 /// counts as present).
 #[derive(Default)]
@@ -325,7 +458,10 @@ impl<'de> Deserialize<'de> for MetaProbe {
             fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<MetaProbe, A::Error> {
                 let mut modern = false;
                 while let Some(k) = m.next_key::<Cow<str>>()? {
-                    if k == "io.modelcontextprotocol/protocolVersion" {
+                    if is_case_variant(&k, &[META_VERSION_KEY]) {
+                        return Err(de::Error::custom("key case"));
+                    }
+                    if k == META_VERSION_KEY {
                         modern = true;
                     }
                     m.next_value::<IgnoredAny>()?;
@@ -357,7 +493,7 @@ impl<'de> Deserialize<'de> for MetaVersionProbe {
                 let mut seen = false;
                 let mut version = MetaVersion::Absent;
                 while let Some(k) = m.next_key::<Cow<str>>()? {
-                    if k == "io.modelcontextprotocol/protocolVersion" {
+                    if k == META_VERSION_KEY {
                         // A repeated key never reads as a version: no header equals it.
                         version = match (seen, m.next_value::<NameField>()?) {
                             (false, NameField::Str(s)) => MetaVersion::Str(s.into_owned()),
@@ -477,7 +613,7 @@ fn classify_inner(
         Some(_) => {}
         None => return refuse(RefusalKind::Parse),
     }
-    let env: Envelope = match serde_json::from_slice(body) {
+    let env: Envelope = match exact_from_slice(body) {
         Ok(e) => e,
         Err(e) => {
             return refuse(if e.is_data() {
@@ -519,7 +655,7 @@ fn classify_inner(
     // The params probe. A failure only matters for the methods that need params.
     let probe: Option<ParamsProbe> = match env.params {
         // params must be an object (a positional array would parse as a struct)
-        Some(p) if p.get().starts_with('{') => serde_json::from_str(p.get()).ok(),
+        Some(p) if p.get().starts_with('{') => exact_from_slice(p.get().as_bytes()).ok(),
         Some(_) => None,
         None => Some(ParamsProbe::default()),
     };
@@ -534,14 +670,15 @@ fn classify_inner(
     };
 
     if probe.is_none() {
-        // Params that are present but do not parse (duplicate keys, wrong
-        // shape): a probe that cannot see `_meta` must not be read as "not
-        // modern".
+        // Params that are present but do not parse (duplicate or case-variant
+        // keys, wrong shape): a probe that cannot see `_meta` must not be read
+        // as "not modern".
         return with(RefusalKind::InvalidRequest, ToolField::NotApplicable);
     }
     if let (Some(f), Some(p)) = (facts, probe.as_ref()) {
         let extra: ModernParamsProbe = match env.params {
-            Some(raw) if raw.get().starts_with('{') => match serde_json::from_str(raw.get()) {
+            Some(raw) if raw.get().starts_with('{') => match exact_from_slice(raw.get().as_bytes())
+            {
                 Ok(e) => e,
                 Err(_) => return with(RefusalKind::InvalidRequest, ToolField::NotApplicable),
             },
@@ -1083,6 +1220,126 @@ mod tests {
             c(r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}"#),
             Message::Request(_)
         ));
+    }
+
+    /// A key that differs from a key the classifier reads only by ASCII case
+    /// could be matched by the upstream, so the record would not be what ran.
+    #[test]
+    fn envelope_key_case_variants_are_refused() {
+        for body in [
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","Method":"tools/call"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{},"Params":{"name":"x"}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"ID":2,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","JsonRpc":"2.0","id":1,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{},"Result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{},"ERROR":{}}"#,
+            // the variant alone
+            r#"{"jsonrpc":"2.0","id":1,"Method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","PARAMS":{}}"#,
+            // an escaped spelling is the same key
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","\u004dethod":"tools/call"}"#,
+        ] {
+            for r in [refused(c(body)), refused(m(body).0)] {
+                assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
+                assert_eq!((r.id, r.method), (None, Method::Unknown), "{body}");
+            }
+        }
+    }
+
+    #[test]
+    fn params_key_case_variants_are_refused() {
+        for (method, params) in [
+            ("tools/call", r#"{"name":"echo","Name":"other"}"#),
+            ("tools/call", r#"{"name":"echo","NAME":"other"}"#),
+            ("tools/call", r#"{"Name":"echo"}"#),
+            ("tools/call", r#"{"name":"echo","n\u0041me":"other"}"#),
+            ("tools/call", r#"{"name":"echo","Task":{}}"#),
+            ("tools/list", r#"{"cursor":"a","Cursor":"b"}"#),
+            ("ping", r#"{"_META":{}}"#),
+            (
+                "ping",
+                r#"{"_meta":{},"_Meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}"#,
+            ),
+            (
+                "ping",
+                r#"{"_meta":{"io.modelcontextprotocol/ProtocolVersion":"2026-07-28"}}"#,
+            ),
+            (
+                "notifications/cancelled",
+                r#"{"requestId":1,"requestID":2}"#,
+            ),
+        ] {
+            let id = if method.starts_with("notifications/") {
+                ""
+            } else {
+                r#""id":"q","#
+            };
+            let body = format!(r#"{{"jsonrpc":"2.0",{id}"method":"{method}","params":{params}}}"#);
+            for r in [refused(c(&body)), refused(m(&body).0)] {
+                assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
+                // like a duplicate key, the id is kept for the error reply
+                assert_eq!(r.id.is_some(), !id.is_empty(), "{body}");
+            }
+        }
+    }
+
+    /// U+017F and U+212A fold to `s` and `k` in some JSON readers, so they
+    /// spell a case variant too.
+    #[test]
+    fn non_ascii_case_variants_are_refused() {
+        for body in [
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","param\u017f":{}}"#,
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"param\u{17f}\":{}}",
+            r#"{"jsonrpc":"2.0","j\u017fonrpc":"2.0","id":1,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{},"re\u017fult":{}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","PARAM\u017f":{}}"#,
+        ] {
+            for r in [refused(c(body)), refused(m(body).0)] {
+                assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
+            }
+        }
+        for params in [
+            r#"{"name":"echo","ta\u017fk":{}}"#,
+            r#"{"name":"echo","tas\u212a":{}}"#,
+            r#"{"name":"echo","TA\u017f\u212a":{}}"#,
+            r#"{"name":"echo","cur\u017for":"a"}"#,
+            r#"{"name":"echo","reque\u017ftId":1}"#,
+            r#"{"name":"echo","_meta":{"io.modelcontextprotocol/protocolVer\u017fion":"x"}}"#,
+        ] {
+            let body =
+                format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{params}}}"#);
+            for r in [refused(c(&body)), refused(m(&body).0)] {
+                assert_eq!(r.kind, RefusalKind::InvalidRequest, "{body}");
+            }
+        }
+        // A variant can start with the non-ASCII letter itself.
+        assert!(is_case_variant("\u{17f}id", &["sid"]));
+        assert!(is_case_variant("\u{212a}ey", &["key"]));
+        // Not a spelling of a read key.
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","param\u017fx":1,"ta\u017f":1,"nam\u00e9":1,"\u212aame":1}}"#;
+        assert!(matches!(c(body), Message::Request(_)));
+    }
+
+    #[test]
+    fn a_uri_case_variant_is_refused_where_uri_is_read() {
+        let body =
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"a","URI":"b"}}"#;
+        assert_eq!(refused(m(body).0).kind, RefusalKind::InvalidRequest);
+        // the legacy path reads no `uri`
+        assert!(matches!(c(body), Message::Request(_)));
+    }
+
+    #[test]
+    fn keys_the_classifier_does_not_read_pass_in_any_case() {
+        for body in [
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"Name":"x","name":"y","Method":"z"},"Arguments":{},"ARGUMENTS":1,"Names":[]},"Extra":1,"extra":2,"meta":{},"Methods":[]}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"_meta":{"ProgressToken":1,"progressToken":2}}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{"Name":1,"Result":2}}"#,
+        ] {
+            for msg in [c(body), m(body).0] {
+                assert!(!matches!(msg, Message::Refused(_)), "{body}: {msg:?}");
+            }
+        }
     }
 
     #[test]

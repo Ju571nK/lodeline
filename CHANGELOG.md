@@ -13,6 +13,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Changed
 
+- `lodeline-proxy` now refuses a request with a key that differs from a key it reads only by letter case, such as `Method` or `params.Name`, with 400 `-32600`, and does not forward it. Letter case includes the long s (U+017F) and the Kelvin sign (U+212A), which some JSON readers treat as `s` and `k`. A request that carries only such a spelling of `params.name` gets this answer instead of `-32602`.
 - `lodeline-sign keygen` no longer replaces a file or symlink that already exists at `--out`. It exits with an error that names the path and writes nothing. On Linux and macOS it now creates the key file with mode 0600.
 
 ## [0.27.0] - 2026-12-31
