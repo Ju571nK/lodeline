@@ -125,25 +125,20 @@ async fn test_agent_expands_default_targets_into_its_own_home() {
         .await;
 
     let resp = agent.control(&serde_json::json!({"cmd": "targets"})).await;
-    let claude: Vec<&str> = resp["targets"]["targets"]
-        .as_array()
-        .expect("targets payload")
-        .iter()
-        .flat_map(|t| t["globs"].as_array().unwrap())
-        .filter_map(|g| g.as_str())
-        .filter(|g| g.contains(".claude"))
-        .collect();
-    // The paths themselves stay out of the message: unpinned, they name real homes.
-    let outside = claude
-        .iter()
-        .filter(|g| !std::path::Path::new(g).starts_with(&home))
-        .count();
-    assert!(
-        !claude.is_empty() && outside == 0,
-        "{} Claude paths, {outside} of them outside the agent's home",
-        claude.len()
-    );
+    signed_host::assert_claude_paths_under(&resp, &home);
     agent.join.abort();
+}
+
+#[cfg(feature = "operator-cli")]
+#[test]
+fn signed_host_expands_default_targets_into_its_own_home() {
+    let host = signed_host::Host::new("version: 1\n");
+    let rt = host.boot().expect("boot");
+
+    let resp = host.control(&serde_json::json!({"cmd": "targets"}));
+
+    signed_host::assert_claude_paths_under(&resp, &host.path("home"));
+    rt.shutdown_timeout(signed_host::STOP_DEADLINE);
 }
 
 /// The keystore a user of this host installed must not decide what a test agent accepts.

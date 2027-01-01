@@ -25,12 +25,19 @@ impl Scratch {
             .env("XDG_RUNTIME_DIR", home.join("run"));
         cmd
     }
+
+    /// `doctor` and `show paths` expand `~` over the host's user list unless pinned.
+    fn pinned(&self, command: &[&str]) -> Command {
+        let mut cmd = self.lodeline();
+        cmd.args(command).arg("--pin-user-home").arg(self.0.path());
+        cmd
+    }
 }
 
 #[test]
 fn it_doctor_succeeds_on_valid_config() {
     let scratch = Scratch::new();
-    let out = scratch.lodeline().arg("doctor").output().unwrap();
+    let out = scratch.pinned(&["doctor"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("Lodeline doctor"));
     let code = out.status.code().unwrap_or(-1);
@@ -43,9 +50,19 @@ fn it_doctor_succeeds_on_valid_config() {
 #[test]
 fn it_show_paths_prints_targets() {
     let scratch = Scratch::new();
-    let out = scratch.lodeline().args(["show", "paths"]).output().unwrap();
+    let out = scratch.pinned(&["show", "paths"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("# "));
+    let claude: Vec<_> = stdout.lines().filter(|l| l.contains(".claude")).collect();
+    let outside = claude
+        .iter()
+        .filter(|l| !std::path::Path::new(l.trim()).starts_with(scratch.0.path()))
+        .count();
+    assert!(
+        !claude.is_empty() && outside == 0,
+        "{} Claude paths, {outside} of them outside the scratch home",
+        claude.len()
+    );
 }
 
 #[test]
@@ -56,8 +73,8 @@ fn show_paths_and_doctor_name_the_policy_file_in_force() {
     std::fs::write(&policy, "version: 1\n").unwrap();
 
     let show = scratch
-        .lodeline()
-        .args(["show", "paths", "--policy"])
+        .pinned(&["show", "paths"])
+        .arg("--policy")
         .arg(&policy)
         .output()
         .unwrap();
@@ -69,8 +86,8 @@ fn show_paths_and_doctor_name_the_policy_file_in_force() {
     assert!(show.contains("# rule packs in force: none ("), "{show}");
 
     let doctor = scratch
-        .lodeline()
-        .args(["doctor", "--policy"])
+        .pinned(&["doctor"])
+        .arg("--policy")
         .arg(&policy)
         .output()
         .unwrap();
@@ -91,8 +108,7 @@ fn doctor_absent_state_db_is_info_not_warn() {
     let missing_db = tmp.path().join("nope").join("state.db");
     assert!(!missing_db.exists());
     let out = scratch
-        .lodeline()
-        .arg("doctor")
+        .pinned(&["doctor"])
         .arg("--state-db")
         .arg(&missing_db)
         .output()
@@ -120,7 +136,7 @@ fn doctor_prints_ai_guard_section_when_agent_down() {
     let scratch = Scratch::new();
     // Agent isn't running in this test binary's process. doctor should
     // still print the AI Guard section header + fallback message.
-    let out = scratch.lodeline().arg("doctor").output().unwrap();
+    let out = scratch.pinned(&["doctor"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         stdout.contains("──────────────  AI Guard  ──────────────"),
@@ -136,7 +152,7 @@ fn doctor_prints_ai_guard_section_when_agent_down() {
 #[test]
 fn doctor_static_rubric_table_includes_all_eleven_kinds() {
     let scratch = Scratch::new();
-    let out = scratch.lodeline().arg("doctor").output().unwrap();
+    let out = scratch.pinned(&["doctor"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     for kind in &[
         "destructive_in_inline_command",
@@ -175,8 +191,7 @@ rubric_overrides:
     )
     .unwrap();
     let out = scratch
-        .lodeline()
-        .arg("doctor")
+        .pinned(&["doctor"])
         .arg("--policy")
         .arg(&policy_path)
         .output()

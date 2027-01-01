@@ -535,10 +535,9 @@ fn lodeline_reload_keeps_the_deny_rule_when_the_policy_file_is_gone() {
     let host = Host::new(&policy("local-rule"));
     let log = host.path("agent.log");
     let mut agent = host.agent_command();
+    agent.arg("--policy").arg(host.path("policy.yaml"));
+    host.run_args(&mut agent);
     agent
-        .arg("--policy")
-        .arg(host.path("policy.yaml"))
-        .arg("run")
         .stdout(Stdio::null())
         .stderr(std::fs::File::create(&log).unwrap());
     let _agent = ChildAgent(agent.spawn().unwrap());
@@ -579,23 +578,32 @@ impl Drop for ChildAgent {
     }
 }
 
-fn spawn_agent(mut agent: Command) -> ChildAgent {
-    let child = agent
-        .arg("run")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    ChildAgent(child)
-}
-
 impl Host {
+    /// Adds `run`, with `~` pinned to the scratch home so no other home is read.
+    fn run_args(&self, agent: &mut Command) {
+        agent
+            .arg("run")
+            .arg("--pin-user-home")
+            .arg(self.path("home"));
+    }
+
+    fn spawn(&self, mut agent: Command) -> ChildAgent {
+        self.run_args(&mut agent);
+        let child = agent
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        ChildAgent(child)
+    }
+
     fn agent_command(&self) -> Command {
         let mut agent = Command::new(env!("CARGO_BIN_EXE_lodeline"));
         agent
             .env("HOME", self.path("."))
             .env("USERPROFILE", self.path("."))
             .env("XDG_CONFIG_HOME", self.path("config"))
+            .env("XDG_STATE_HOME", self.path("state"))
             .arg("--state-db")
             .arg(self.path("state.db"))
             .arg("--events-dir")
@@ -611,7 +619,7 @@ impl Host {
     fn spawn_child(&self) -> ChildAgent {
         let mut agent = self.agent_command();
         agent.arg("--policy").arg(self.path("policy.yaml"));
-        spawn_agent(agent)
+        self.spawn(agent)
     }
 
     fn wait_until_serving(&self) {
@@ -821,7 +829,7 @@ fn restart_without_the_policy_flag_keeps_the_applied_policy_in_force() {
         return;
     }
     let host = Host::new("version: 1\n");
-    let mut agent = spawn_agent(host.agent_command());
+    let mut agent = host.spawn(host.agent_command());
     host.wait_until_serving();
     assert!(!host.denies("forbidden-command"), "before the apply");
     assert_accepted(&host.apply_policy(5, DENY_RULE_AND_TARGET), 5);
@@ -832,7 +840,7 @@ fn restart_without_the_policy_flag_keeps_the_applied_policy_in_force() {
     agent.0.wait().unwrap();
     drop(agent);
 
-    let _agent = spawn_agent(host.agent_command());
+    let _agent = host.spawn(host.agent_command());
     host.wait_until_serving();
 
     assert_eq!(host.status()["last_applied_policy_version"], 5);
@@ -848,7 +856,7 @@ fn boot_without_the_policy_flag_loads_a_hand_written_policy() {
     let host = Host::new("version: 1\n");
     host.write_default_policy(DENY_RULE_AND_TARGET);
 
-    let _agent = spawn_agent(host.agent_command());
+    let _agent = host.spawn(host.agent_command());
     host.wait_until_serving();
 
     assert!(host.denies("forbidden-command"), "deny rule");
@@ -865,7 +873,7 @@ fn a_policy_that_cannot_load_stops_the_boot_with_or_without_the_policy_flag() {
     host.write_default_policy(NOT_A_POLICY);
     assert_stops_at_boot(host.spawn_child(), "malformed with the flag");
     assert_stops_at_boot(
-        spawn_agent(host.agent_command()),
+        host.spawn(host.agent_command()),
         "malformed without the flag",
     );
 
@@ -874,7 +882,7 @@ fn a_policy_that_cannot_load_stops_the_boot_with_or_without_the_policy_flag() {
     std::fs::set_permissions(host.default_policy_file(), unreadable).unwrap();
     assert_stops_at_boot(host.spawn_child(), "unreadable with the flag");
     assert_stops_at_boot(
-        spawn_agent(host.agent_command()),
+        host.spawn(host.agent_command()),
         "unreadable without the flag",
     );
 }
@@ -894,7 +902,21 @@ fn show_and_doctor_read_the_default_policy_without_the_flag() {
     assert!(stdout(&["show", "config"]).contains("id: extra"));
 
     host.write_default_policy(NOT_A_POLICY);
-    assert!(stdout(&["doctor"]).contains("[ERROR] policy parse failed"));
+    let pin = host.path("home");
+    let doctor = stdout(&["doctor", "--pin-user-home", pin.to_str().unwrap()]);
+    assert!(doctor.contains("[ERROR] policy parse failed"));
+}
+
+#[cfg(feature = "operator-cli")]
+#[test]
+fn a_spawned_agent_expands_default_targets_into_the_scratch_home() {
+    let host = Host::new("version: 1\n");
+    let _agent = host.spawn_child();
+    host.wait_until_serving();
+
+    let resp = host.control(&json!({"cmd": "targets"}));
+
+    signed_host::assert_claude_paths_under(&resp, &host.path("home"));
 }
 
 #[test]
@@ -908,7 +930,7 @@ fn a_policy_path_with_no_directory_applies_and_survives_a_restart() {
             .arg("policy.yaml");
         agent
     };
-    let mut agent = spawn_agent(bare_name());
+    let mut agent = host.spawn(bare_name());
     host.wait_until_serving();
     let reply = host.apply(POLICY, 2);
     agent.0.kill().unwrap();
@@ -916,7 +938,7 @@ fn a_policy_path_with_no_directory_applies_and_survives_a_restart() {
     drop(agent);
     assert_accepted(&reply, 2);
 
-    let _agent = spawn_agent(bare_name());
+    let _agent = host.spawn(bare_name());
     host.wait_until_serving();
 
     assert_eq!(host.status()["last_applied_policy_version"], 2);
