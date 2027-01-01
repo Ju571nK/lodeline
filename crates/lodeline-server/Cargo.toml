@@ -69,6 +69,8 @@ http = { workspace = true }
 insta = { workspace = true }
 # #553: mints test client certificates with an exact notBefore and notAfter.
 rcgen = { workspace = true }
+# Builds test bundles the way `lodeline-sign` does.
+lodeline-signer = { path = "../lodeline-signer" }
 
 # -- OS packages -------------------------------------------------------------
 # Build with `packaging/build.sh server`. See packaging/README.md.

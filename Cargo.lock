@@ -2242,6 +2242,7 @@ dependencies = [
  "lodeline-fleet-api",
  "lodeline-proxy-api",
  "lodeline-server",
+ "lodeline-signer",
  "parking_lot",
  "rand_core 0.6.4",
  "rcgen",
