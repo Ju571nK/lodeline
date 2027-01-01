@@ -134,14 +134,16 @@ sudo systemctl enable --now lodeline-server
 journalctl -u lodeline-server -f
 ```
 
-`lodeline-signer` is a one-shot operator CLI — no service to start:
+`lodeline-signer` is a one-shot operator CLI, with no service to
+start. The `--valid-until` value below is a year from now and needs `jq` 1.6 or
+later:
 
 ```sh
 # Keypair goes wherever you want — the signer package doesn't create /etc/lodeline/.
 lodeline-sign keygen --id ops-2026 --out ./signing-key.json
 lodeline-sign sign \
     --in policy.yaml --key ./signing-key.json \
-    --policy-version 1 --valid-until 2026-06-15T00:00:00Z \
+    --policy-version 1 --valid-until "$(jq -rn 'now + 365 * 86400 | floor | todate')" \
     --out signed-policy.json
 lodeline-sign verify \
     --keystore /etc/lodeline/policy-signing-pubkeys.pem \

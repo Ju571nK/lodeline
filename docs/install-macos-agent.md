@@ -389,9 +389,15 @@ path (section 3):
   "id": "prod-key-1",
   "ed25519_pubkey_b64": "<PUB from signing-key.json>",
   "valid_from": "2025-01-01T00:00:00Z",
-  "valid_until": "2027-01-01T00:00:00Z"
+  "valid_until": "<end time, RFC 3339 UTC>"
 } ] }
 ```
+
+Replace `<end time, RFC 3339 UTC>` with a time after today, written like
+`YYYY-MM-DDTHH:MM:SSZ`. The agent refuses a policy signed with the key from that
+time on, so set it to when you plan to replace the key. The
+[server guide](install-server.md) has a command that writes this file with an end
+a year from now.
 
 Without it the agent runs fine in Phase-1 mode (local `policy.yaml`); it just
 logs `keystore unavailable` and rejects any signed policy it is handed. Plain local operation

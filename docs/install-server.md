@@ -506,12 +506,15 @@ shortened:
         "id": "prod-key-1",
         "ed25519_pubkey_b64": "<PUB from signing-key.json>",
         "valid_from": "2025-01-01T00:00:00Z",
-        "valid_until": "2027-01-01T00:00:00Z"
+        "valid_until": "<end time, RFC 3339 UTC>"
       }
     ]
   }
 }
 ```
+
+In this example, `<end time, RFC 3339 UTC>` stands for a time after today, written like
+`YYYY-MM-DDTHH:MM:SSZ`. The keystore command below computes one.
 
 With separate server and client roots, put both roots in `server_ca_pem`. The
 client root then also vouches for server certificates. The issued certificates
@@ -915,8 +918,12 @@ openssl x509 -req -in console-mint.csr -CA ca.crt -CAkey ca.key -CAcreateserial 
 
 # The bearer goes to stdout, the verifier entry to stderr. Keep the bearer: it is shown once.
 lodeline-server proxy verifier-new --scope enroll --caller-cert console-mint.crt \
-  --not-after 2027-11-01T00:00:00Z > console-mint.bearer 2> console-mint.entry
+  --not-after "$(jq -rn 'now + 365 * 86400 | floor | todate')" \
+  > console-mint.bearer 2> console-mint.entry
 ```
+
+`--not-after` is when the bearer stops working. This command sets it 365 days
+from now, like the certificate above, and needs `jq` 1.6 or later.
 
 `--scope` takes `config` or `identity` (the proxy management API) or `enroll`.
 `--caller-cert` takes the PEM file and computes the fingerprint of its first
@@ -1084,9 +1091,12 @@ lodeline-sign sign \
   --in policy.yaml \
   --key signing-key.json \
   --policy-version 2 \
-  --valid-until 2027-01-01T00:00:00Z \
+  --valid-until "$(jq -rn 'now + 365 * 86400 | floor | todate')" \
   --out signed-policy.json
 ```
+
+`--valid-until` is when the signed policy expires. This command sets it a year
+from now and needs `jq` 1.6 or later.
 
 On Linux and macOS, `keygen` creates `signing-key.json` with mode 0600, which
 gives no access to the group or to other users. On Windows the file takes the
