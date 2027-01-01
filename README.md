@@ -110,11 +110,15 @@ expires. It's there when you need it and invisible when you don't.
 
 ## Install
 
-```sh
-# personal (default): lodeline + lodeline-mcp + lodeline-hook, no server
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Ju571nK/lodeline/main/install.sh | sh
+The default `personal` profile installs `lodeline`, `lodeline-mcp`, and `lodeline-hook`, with no server:
 
-# fleet: adds lodeline-sender + lodeline-server + lodeline-sign
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Ju571nK/lodeline/main/install.sh | sh
+```
+
+The `fleet` profile adds `lodeline-sender`, `lodeline-server`, and `lodeline-sign`:
+
+```sh
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Ju571nK/lodeline/main/install.sh | LODELINE_PROFILE=fleet sh
 ```
 

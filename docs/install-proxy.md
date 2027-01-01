@@ -114,10 +114,18 @@ without a package must itself create the `lodeline-proxy` user and group,
 
 Or build an OS package yourself (needs `cargo install cargo-deb cargo-generate-rpm`):
 
+On RHEL or Rocky, build and install the RPM:
+
 ```sh
-packaging/build.sh proxy rpm      # or: packaging/build.sh proxy deb
-sudo dnf install ./target/generate-rpm/lodeline-proxy-*.rpm        # RHEL, Rocky
-sudo apt install ./target/debian/lodeline-proxy_*.deb              # Debian, Ubuntu
+packaging/build.sh proxy rpm
+sudo dnf install ./target/generate-rpm/lodeline-proxy-*.rpm
+```
+
+On Debian or Ubuntu, build and install the deb:
+
+```sh
+packaging/build.sh proxy deb
+sudo apt install ./target/debian/lodeline-proxy_*.deb
 ```
 
 The package installs the unit **disabled**, ships no live `/etc/lodeline/proxy.yaml`
@@ -145,15 +153,15 @@ smoke test runbook does. They are an example only. Certificate lifetime, key
 protection and CA handling are your decision. The tool has no command that signs a
 certificate.
 
+The `openssl` command makes the proxy CA. Its subject name differs from the host CA. The `cat` command makes the bundle, because the server must trust both CAs for client certificates.
+
 ```sh
 mkdir -p ~/proxy-pki && cd ~/proxy-pki && umask 077
-# The proxy CA. Its subject name differs from the host CA.
 openssl req -x509 -new -newkey rsa:2048 -nodes -keyout proxy-ca.key -out proxy-ca.crt \
   -days 7 -subj "/CN=example-proxy-ca" \
   -addext "basicConstraints=critical,CA:TRUE" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" -addext "subjectKeyIdentifier=hash"
 
-# The server must trust both CAs for client certificates.
 cat host-ca.crt proxy-ca.crt > client-ca-bundle.pem
 ```
 
@@ -180,12 +188,16 @@ must have the form `<proxy_id>.proxy.sigil.invalid`. The `sigil` in that suffix 
 the old product name and stays on purpose; do not change it. The proxy id is a DNS
 label (letters, digits, hyphen).
 
+On the proxy host:
+
 ```sh
-# on the proxy host
 umask 077
 openssl req -new -newkey rsa:2048 -nodes -keyout proxy.key -out proxy.csr -subj "/CN=px-example-01"
+```
 
-# on the host with the proxy CA
+On the host with the proxy CA:
+
+```sh
 printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\nextendedKeyUsage=clientAuth\nsubjectAltName=DNS:px-example-01.proxy.sigil.invalid\n' > proxy.ext
 openssl x509 -req -in proxy.csr -CA proxy-ca.crt -CAkey proxy-ca.key \
   -set_serial 0x$(openssl rand -hex 8) -days 7 -extfile proxy.ext -out proxy.crt
@@ -239,6 +251,8 @@ Two scopes are used here: `identity` (register, fingerprint, enable, retire, del
 Before you run the commands, set `NOT_AFTER` to the time when the tokens must stop
 working. Use a time after today, written like `YYYY-MM-DDTHH:MM:SSZ`:
 
+The `chmod 600` line sets the mode that `umask 077` already gave the token files.
+
 ```sh
 umask 077
 NOT_AFTER='<end time, RFC 3339 UTC>'
@@ -246,7 +260,7 @@ lodeline-server proxy verifier-new --scope identity --caller-cert mgmt.crt \
   --key-id op-identity --not-after "$NOT_AFTER" > mgmt-identity.token 2> identity.entry
 lodeline-server proxy verifier-new --scope config --caller-cert mgmt.crt \
   --key-id op-config --not-after "$NOT_AFTER" > mgmt-config.token 2> config.entry
-chmod 600 mgmt-identity.token mgmt-config.token    # already 0600 under the umask
+chmod 600 mgmt-identity.token mgmt-config.token
 [ -s mgmt-identity.token ] && [ -s mgmt-config.token ] || cat identity.entry config.entry
 ```
 
@@ -318,16 +332,16 @@ credentials:
   `Authorization` header with it, so the client's own token never reaches the
   upstream.
 
+`example-upstream.secret` holds the credential the upstream gave you. It is a file, not an argument. The last command prints `config ok` and exits 0. For an invalid config it prints `config invalid: ...` and exits 2.
+
 ```sh
 sudo install -o root -g lodeline-proxy -m 0640 proxy.yaml /etc/lodeline/proxy.yaml
 sudo install -d -o lodeline-proxy -g lodeline-proxy -m 0750 /etc/lodeline/proxy
 sudo install -o lodeline-proxy -g lodeline-proxy -m 0600 proxy.key /etc/lodeline/proxy/client.key
 sudo install -o lodeline-proxy -g lodeline-proxy -m 0644 proxy.crt /etc/lodeline/proxy/client.crt
 sudo install -o lodeline-proxy -g lodeline-proxy -m 0644 ca.pem /etc/lodeline/proxy/ca.pem
-# example-upstream.secret holds the credential the upstream gave you (a file, not an argument)
 sudo install -o lodeline-proxy -g lodeline-proxy -m 0600 example-upstream.secret /etc/lodeline/proxy/example-upstream.secret
 sudo -u lodeline-proxy lodeline-proxy check-config --config /etc/lodeline/proxy.yaml
-# config ok     (exit 0; an invalid config prints "config invalid: ..." and exits 2)
 ```
 
 ### 6.1 A token for a client
@@ -358,15 +372,15 @@ The commands below run from a host that has the management certificate. They tal
 to the server over HTTPS and read the bearer from a file; no token is ever an
 argument.
 
+The block sets `CONN` and then runs two steps. Step 1, `proxy register`, makes a pending entry. Step 2, `proxy fingerprint`, binds the proxy certificate, and the CLI computes the fingerprint.
+
 ```sh
 CONN=(--server-url https://lodeline-server.example.internal:8443 \
       --cert mgmt.crt --key mgmt.key --ca host-ca.crt)
 
-# 1. a pending entry
 lodeline-server proxy register "${CONN[@]}" --token-file mgmt-identity.token \
   --requested-by alice --proxy-id px-example-01 --display-name "Example proxy"
 
-# 2. bind the proxy certificate; the CLI computes the fingerprint
 lodeline-server proxy fingerprint "${CONN[@]}" --token-file mgmt-identity.token \
   --proxy-id px-example-01 --cert-file proxy.crt
 ```
@@ -403,7 +417,12 @@ to that route, after the proxy runs a version that knows the field (section 2.1)
 ```sh
 lodeline-server proxy config-put "${CONN[@]}" --token-file mgmt-config.token \
   --proxy-id px-example-01 --file config-put.json
-# 200 {"config_hash":"...","request_id":"...","revision":1}
+```
+
+On success the answer is like this:
+
+```text
+200 {"config_hash":"...","request_id":"...","revision":1}
 ```
 
 The command sends the file as it is. It refuses a file over 1 MiB, a body the

@@ -35,15 +35,15 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Ju571nK/
 
 The `lodeline` package bundles `lodeline-mcp` and `lodeline-hook` — installing it gives you the full personal set:
 
-```sh
-# RHEL / Rocky / Fedora. `lodeline-[0-9]…` selects only the agent package: the
-# fleet packages (lodeline-sender / lodeline-server / lodeline-signer) have a letter
-# after `lodeline-`, so they are excluded. Arch-pinned so a second downloaded
-# architecture isn't pulled in.
-sudo dnf install ./lodeline-[0-9]*.$(uname -m).rpm
+On RHEL, Rocky, or Fedora, use this command. `lodeline-[0-9]…` selects only the agent package. The fleet packages (`lodeline-sender`, `lodeline-server`, `lodeline-signer`) have a letter after `lodeline-`, so the glob excludes them. The glob also pins the architecture, so a second downloaded architecture isn't pulled in.
 
-# Debian / Ubuntu. The agent .deb is `lodeline_<ver>…` (underscore), which already
-# excludes the `lodeline-…` fleet packages; arch-pinned likewise.
+```sh
+sudo dnf install ./lodeline-[0-9]*.$(uname -m).rpm
+```
+
+On Debian or Ubuntu, use this command. The agent `.deb` is `lodeline_<ver>…` (underscore), which already excludes the `lodeline-…` fleet packages. The glob pins the architecture in the same way.
+
+```sh
 sudo apt install ./lodeline_*_$(dpkg --print-architecture).deb
 ```
 
@@ -143,10 +143,15 @@ cp ~/lodeline-rules/rule-packs.yaml ~/.config/lodeline/.rule-packs.yaml.tmp && \
 
 For the packaged install, the config directory is `/etc/lodeline`:
 
+To copy the file in one step:
+
 ```sh
-# simple
 cp ~/lodeline-rules/rule-packs.yaml /etc/lodeline/rule-packs.yaml
-# atomic (recommended for larger packs)
+```
+
+For larger packs, replace the file atomically (recommended):
+
+```sh
 cp ~/lodeline-rules/rule-packs.yaml /etc/lodeline/.rule-packs.yaml.tmp && \
   mv /etc/lodeline/.rule-packs.yaml.tmp /etc/lodeline/rule-packs.yaml
 ```

@@ -33,9 +33,11 @@ holds back the `/etc/sigil` move, and `lodeline-sender` stays down because
 Check out the release tag, for example `git checkout v0.12.0`. Install `cargo-deb`,
 or `cargo-generate-rpm` and the `rpm-build` system package, then build:
 
+The deb lands at `target/debian/lodeline-proxy_*.deb` and the RPM at `target/generate-rpm/lodeline-proxy-*.rpm`.
+
 ```sh
-packaging/build.sh proxy deb    # target/debian/lodeline-proxy_*.deb
-packaging/build.sh proxy rpm    # target/generate-rpm/lodeline-proxy-*.rpm
+packaging/build.sh proxy deb
+packaging/build.sh proxy rpm
 ```
 
 As a precaution, build on the distribution you will install on, or pass
@@ -69,10 +71,12 @@ Removing `sigil-proxy` without installing `lodeline-proxy` leaves
 `/var/lib/sigil-proxy` behind, and nothing tells you. Every Lodeline package ships
 the same script under its own directory, so move the state with the one installed:
 
+The three commands are for `lodeline`, `lodeline-sender`, and `lodeline-server`, in that order.
+
 ```sh
-/usr/libexec/lodeline/migrate-from-sigil proxy         # lodeline
-/usr/libexec/lodeline-sender/migrate-from-sigil proxy  # lodeline-sender
-/usr/libexec/lodeline-server/migrate-from-sigil proxy  # lodeline-server
+/usr/libexec/lodeline/migrate-from-sigil proxy
+/usr/libexec/lodeline-sender/migrate-from-sigil proxy
+/usr/libexec/lodeline-server/migrate-from-sigil proxy
 ```
 
 **Debian and Ubuntu.** First check what the `sigil` package on the host is:
@@ -341,9 +345,11 @@ names the `systemctl enable --now` command only when that run found old paths, s
 use the commands below. Finish the config edits in section 2 first, then enable
 what you ran before:
 
+The first `enable` line is for the agent.
+
 ```sh
 systemctl daemon-reload
-systemctl enable --now lodeline            # agent
+systemctl enable --now lodeline
 systemctl enable --now lodeline-sender
 systemctl enable --now lodeline-server
 systemctl enable --now lodeline-proxy
