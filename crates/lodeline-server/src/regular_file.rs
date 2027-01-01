@@ -1,0 +1,196 @@
+//! Opens a path only when it is a regular file, or a link to one, and never
+//! waits on a FIFO or a device.
+//!
+//! A refusal has the kind [`io::ErrorKind::InvalidInput`], never `NotFound`,
+//! which some callers read as an empty or absent file. On Windows the type
+//! check applies and there is no non-blocking open.
+
+use std::fs::{File, Metadata, OpenOptions};
+use std::io::{self, Read};
+use std::path::Path;
+
+/// The whole file, or its first `max` bytes.
+pub(crate) fn read(path: &Path, max: Option<u64>) -> io::Result<Vec<u8>> {
+    let mut options = OpenOptions::new();
+    let (file, _) = open(path, options.read(true), false)?;
+    read_up_to(file, max)
+}
+
+pub(crate) fn read_up_to(mut file: File, max: Option<u64>) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    match max {
+        Some(max) => file.take(max).read_to_end(&mut bytes)?,
+        None => file.read_to_end(&mut bytes)?,
+    };
+    Ok(bytes)
+}
+
+/// Checks the path before the open, so that a device is not opened, and logs a
+/// refusal with the path. A missing path goes on to the open, which may create
+/// it. `no_follow` refuses a symlink at the open (unix).
+pub(crate) fn open(
+    path: &Path,
+    options: &mut OpenOptions,
+    no_follow: bool,
+) -> io::Result<(File, Metadata)> {
+    let checked = match std::fs::metadata(path) {
+        Ok(metadata) => require_regular(&metadata),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    };
+    checked
+        .and_then(|()| open_without_waiting(path, options, no_follow))
+        .inspect_err(|e| {
+            if e.kind() == io::ErrorKind::InvalidInput {
+                tracing::warn!(path = %path.display(), found = %e, "refused to open the file");
+            }
+        })
+}
+
+/// Opens without blocking and checks what was opened, because the path can
+/// change after a check on it.
+pub(crate) fn open_without_waiting(
+    path: &Path,
+    options: &mut OpenOptions,
+    no_follow: bool,
+) -> io::Result<(File, Metadata)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Without O_NONBLOCK, opening a FIFO waits for the other end.
+        let no_follow = if no_follow { libc::O_NOFOLLOW } else { 0 };
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | no_follow);
+    }
+    #[cfg(not(unix))]
+    let _ = no_follow;
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    require_regular(&metadata)?;
+    Ok((file, metadata))
+}
+
+pub(crate) fn require_regular(metadata: &Metadata) -> io::Result<()> {
+    if metadata.is_file() {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("not a regular file: {}", kind_name(metadata.file_type())),
+    ))
+}
+
+#[cfg(unix)]
+fn kind_name(kind: std::fs::FileType) -> &'static str {
+    use std::os::unix::fs::FileTypeExt;
+    if kind.is_dir() {
+        "a directory"
+    } else if kind.is_fifo() {
+        "a FIFO"
+    } else if kind.is_socket() {
+        "a socket"
+    } else if kind.is_char_device() || kind.is_block_device() {
+        "a device"
+    } else {
+        "a special file"
+    }
+}
+
+#[cfg(not(unix))]
+fn kind_name(kind: std::fs::FileType) -> &'static str {
+    if kind.is_dir() {
+        "a directory"
+    } else {
+        "a special file"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refusal(path: &Path) -> (io::ErrorKind, String) {
+        let e = read(path, None).unwrap_err();
+        (e.kind(), e.to_string())
+    }
+
+    fn not_regular(what: &str) -> (io::ErrorKind, String) {
+        (
+            io::ErrorKind::InvalidInput,
+            format!("not a regular file: {what}"),
+        )
+    }
+
+    #[test]
+    fn a_directory_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(refusal(dir.path()), not_regular("a directory"));
+    }
+
+    #[test]
+    fn a_missing_file_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        assert_eq!(refusal(&missing).0, io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn the_limit_stops_the_read_and_no_limit_reads_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        std::fs::write(&path, b"abcdef").unwrap();
+
+        assert_eq!(read(&path, Some(4)).unwrap(), b"abcd");
+        assert_eq!(read(&path, None).unwrap(), b"abcdef");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_file_is_followed_unless_the_caller_refuses_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        std::fs::write(&target, b"x").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        assert_eq!(read(&link, None).unwrap(), b"x");
+        assert!(open(&link, OpenOptions::new().read(true), true).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_and_a_device_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+
+        assert_eq!(refusal(&socket), not_regular("a socket"));
+        assert_eq!(refusal(Path::new("/dev/null")), not_regular("a device"));
+    }
+
+    /// The FIFO can appear after the check on the path, so the open itself must
+    /// not wait on it.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_refused_by_the_check_and_by_the_open() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `name` is a NUL-terminated path that lives across the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+
+        std::thread::spawn(move || {
+            let checked = refusal(&path);
+            let opened = open_without_waiting(&path, OpenOptions::new().read(true), false)
+                .map_err(|e| e.kind());
+            tx.send((checked, opened.map(|_| ())))
+        });
+
+        let (checked, opened) = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("still waiting on the FIFO");
+        assert_eq!(checked, not_regular("a FIFO"));
+        assert_eq!(opened, Err(io::ErrorKind::InvalidInput));
+    }
+}

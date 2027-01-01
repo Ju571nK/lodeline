@@ -4,10 +4,11 @@
 //! any pre-existing `license-audit.jsonl` chain. measure-don't-block:
 //! ANY failure returns `None` (audit signing disabled) — never panics.
 
+use crate::regular_file;
 use ed25519_dalek::SigningKey;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
 use time::OffsetDateTime;
 
@@ -69,7 +70,7 @@ impl AuditKey {
 /// Reads a regular file, following links, up to one byte over the cap.
 fn read_key_file(path: &Path) -> io::Result<Vec<u8>> {
     // Checked before the open, so that a device is not opened.
-    require_regular(&std::fs::metadata(path)?)?;
+    regular_file::require_regular(&std::fs::metadata(path)?)?;
     read_opened(path)
 }
 
@@ -77,56 +78,8 @@ fn read_key_file(path: &Path) -> io::Result<Vec<u8>> {
 /// change after the check in [`read_key_file`].
 fn read_opened(path: &Path) -> io::Result<Vec<u8>> {
     let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    non_blocking(&mut options);
-    let file = options.open(path)?;
-    require_regular(&file.metadata()?)?;
-    let mut bytes = Vec::new();
-    file.take(MAX_KEY_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
-#[cfg(unix)]
-fn non_blocking(options: &mut std::fs::OpenOptions) {
-    use std::os::unix::fs::OpenOptionsExt;
-    // Without O_NONBLOCK, opening a FIFO waits for a writer.
-    options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
-}
-
-fn require_regular(metadata: &std::fs::Metadata) -> io::Result<()> {
-    if metadata.is_file() {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        format!("not a regular file: {}", kind_name(metadata.file_type())),
-    ))
-}
-
-#[cfg(unix)]
-fn kind_name(kind: std::fs::FileType) -> &'static str {
-    use std::os::unix::fs::FileTypeExt;
-    if kind.is_dir() {
-        "a directory"
-    } else if kind.is_fifo() {
-        "a FIFO"
-    } else if kind.is_socket() {
-        "a socket"
-    } else if kind.is_char_device() || kind.is_block_device() {
-        "a device"
-    } else {
-        "a special file"
-    }
-}
-
-#[cfg(not(unix))]
-fn kind_name(kind: std::fs::FileType) -> &'static str {
-    if kind.is_dir() {
-        "a directory"
-    } else {
-        "a special file"
-    }
+    let (file, _) = regular_file::open_without_waiting(path, options.read(true), false)?;
+    regular_file::read_up_to(file, Some(MAX_KEY_FILE_BYTES + 1))
 }
 
 fn into_key(f: AuditKeyFile) -> Option<AuditKey> {

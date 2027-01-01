@@ -2,13 +2,13 @@
 //! Reads policy_bundle_path and extracts version + signing fields without
 //! re-validating the signature. Auth: bearer.
 use super::error_response;
-use crate::app::SharedState;
+use crate::{app::SharedState, regular_file};
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use lodeline_fleet_api::PolicyMeta;
 use serde_json::Value;
 
 pub async fn get_policy_meta(State(state): State<SharedState>) -> impl IntoResponse {
-    let bytes = match std::fs::read(&state.policy_bundle_path) {
+    let bytes = match regular_file::read(&state.policy_bundle_path, None) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return error_response(

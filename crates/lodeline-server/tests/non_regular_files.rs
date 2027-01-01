@@ -227,7 +227,9 @@ mod unix {
         auth.authenticate(FP, Some("tok"), time::OffsetDateTime::now_utc())
     }
 
-    fn obstacles() -> [(&'static str, fn(&Path)); 3] {
+    type Obstacle = (&'static str, fn(&Path));
+
+    fn obstacles() -> [Obstacle; 3] {
         [
             ("fifo", fifo),
             ("directory", |p| std::fs::create_dir(p).unwrap()),

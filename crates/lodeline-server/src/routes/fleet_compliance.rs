@@ -1,6 +1,6 @@
 //! GET /v1/fleet/compliance — raw policy compliance signals (no derived score).
 
-use crate::app::SharedState;
+use crate::{app::SharedState, regular_file};
 use axum::extract::{Query, State};
 use axum::response::IntoResponse;
 use axum::Json;
@@ -17,7 +17,7 @@ pub async fn get_fleet_compliance(
     let limit = clamp_limit(q.limit);
 
     // server_current_policy_version: peek the policy bundle on disk.
-    let server_version: Option<i64> = std::fs::read(&state.policy_bundle_path)
+    let server_version: Option<i64> = regular_file::read(&state.policy_bundle_path, None)
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| v.get("policy_version").and_then(|n| n.as_i64()));

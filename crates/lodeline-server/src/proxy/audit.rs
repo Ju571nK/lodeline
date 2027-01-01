@@ -18,6 +18,7 @@
 //! be owner-only and owned by the server user.
 
 use crate::audit_key::AuditKey;
+use crate::regular_file;
 use anyhow::{bail, Context, Result};
 use ed25519_dalek::{Signer, Verifier};
 use lodeline_core::audit::GENESIS_PREV_HASH;
@@ -199,13 +200,12 @@ fn open_checked(path: &Path, append: bool) -> std::io::Result<std::fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        o.custom_flags(libc::O_NOFOLLOW);
         if append {
             o.mode(0o600);
         }
     }
-    let f = o.open(path)?;
-    check_meta(&f.metadata()?)?;
+    let (f, meta) = regular_file::open(path, &mut o, true)?;
+    check_meta(&meta)?;
     Ok(f)
 }
 

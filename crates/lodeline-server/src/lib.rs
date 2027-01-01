@@ -30,6 +30,7 @@ pub mod jsonl_scan;
 pub mod persist;
 pub mod policy_route;
 pub mod proxy;
+mod regular_file;
 pub mod routes;
 pub mod rule_packs_route;
 pub mod tls_accept;
