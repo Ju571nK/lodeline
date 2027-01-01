@@ -338,4 +338,117 @@ mod tests {
         assert!(key.is_none());
         assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
     }
+
+    #[test]
+    fn a_folder_at_the_key_path_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::fs::create_dir(&path).unwrap();
+
+        assert!(AuditKey::load_or_create(dir.path()).is_none());
+
+        assert!(path.is_dir());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_at_the_key_path_is_refused_without_waiting() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::FileTypeExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `name` is a NUL-terminated path that lives across the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let folder = dir.path().to_path_buf();
+        std::thread::spawn(move || tx.send(AuditKey::load_or_create(&folder).is_none()));
+
+        let refused = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("load_or_create is still waiting on the FIFO");
+
+        assert!(refused);
+        assert!(std::fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_fifo());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_something_other_than_a_regular_file_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        // A folder, a link loop and a device.
+        for target in [folder.as_path(), &path, Path::new("/dev/null")] {
+            std::os::unix::fs::symlink(target, &path).unwrap();
+
+            let key = AuditKey::load_or_create(dir.path());
+
+            assert!(key.is_none(), "{target:?}");
+            assert_eq!(std::fs::read_link(&path).unwrap(), target);
+            assert_eq!(names(dir.path()).len(), 2, "{target:?}");
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_a_key_file_is_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = AuditKey::load_or_create(dir.path()).unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        let target = dir.path().join("target");
+        std::fs::rename(&path, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        let second = AuditKey::load_or_create(dir.path()).unwrap();
+
+        assert_eq!(first.pubkey_id, second.pubkey_id);
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_this_server_cannot_read_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::fs::write(&path, b"not json").unwrap();
+        chmod(&path, 0o200);
+        // Root reads a 0200 file, so there is nothing to observe there.
+        if std::fs::File::open(&path).is_ok() {
+            return;
+        }
+
+        let key = AuditKey::load_or_create(dir.path());
+
+        assert!(key.is_none());
+        chmod(&path, 0o600);
+        assert!(
+            std::fs::read(&path).unwrap() == b"not json",
+            "the file changed"
+        );
+    }
+
+    #[test]
+    fn a_file_over_the_cap_is_regenerated() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = AuditKey::load_or_create(dir.path()).unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        // Still valid JSON, so only its size can refuse it.
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes.resize(5000, b' ');
+        std::fs::write(&path, &bytes).unwrap();
+
+        let second = AuditKey::load_or_create(dir.path()).unwrap();
+
+        assert_ne!(first.pubkey_id, second.pubkey_id);
+        assert!(std::fs::metadata(&path).unwrap().len() < 4096);
+        #[cfg(unix)]
+        assert_eq!(mode(&path), 0o600);
+    }
 }
