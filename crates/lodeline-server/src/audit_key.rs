@@ -33,8 +33,9 @@ pub struct AuditKey {
 
 impl AuditKey {
     /// Load `<dir>/audit-signing.key`, or generate + persist a fresh one when
-    /// the file is missing or does not parse. Returns `None` when signing has to
-    /// be disabled, and then leaves what it could not read as it is.
+    /// the file is missing or does not parse. A path that cannot be read as a
+    /// regular file is left as it is.
+    /// Returns `None` on any I/O/parse failure (signing disabled, never panics).
     pub fn load_or_create(dir: &Path) -> Option<AuditKey> {
         let path = dir.join(KEY_FILE_NAME);
         match read_key_file(&path) {
@@ -78,16 +79,19 @@ fn read_opened(path: &Path) -> io::Result<Vec<u8>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // Without O_NONBLOCK, opening a FIFO waits for a writer.
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
-    }
+    non_blocking(&mut options);
     let file = options.open(path)?;
     require_regular(&file.metadata()?)?;
     let mut bytes = Vec::new();
     file.take(MAX_KEY_FILE_BYTES + 1).read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+#[cfg(unix)]
+fn non_blocking(options: &mut std::fs::OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Without O_NONBLOCK, opening a FIFO waits for a writer.
+    options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
 }
 
 fn require_regular(metadata: &std::fs::Metadata) -> io::Result<()> {
@@ -100,24 +104,29 @@ fn require_regular(metadata: &std::fs::Metadata) -> io::Result<()> {
     ))
 }
 
+#[cfg(unix)]
+fn kind_name(kind: std::fs::FileType) -> &'static str {
+    use std::os::unix::fs::FileTypeExt;
+    if kind.is_dir() {
+        "a directory"
+    } else if kind.is_fifo() {
+        "a FIFO"
+    } else if kind.is_socket() {
+        "a socket"
+    } else if kind.is_char_device() || kind.is_block_device() {
+        "a device"
+    } else {
+        "a special file"
+    }
+}
+
+#[cfg(not(unix))]
 fn kind_name(kind: std::fs::FileType) -> &'static str {
     if kind.is_dir() {
-        return "a directory";
+        "a directory"
+    } else {
+        "a special file"
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::FileTypeExt;
-        if kind.is_fifo() {
-            return "a FIFO";
-        }
-        if kind.is_socket() {
-            return "a socket";
-        }
-        if kind.is_char_device() || kind.is_block_device() {
-            return "a device";
-        }
-    }
-    "a special file"
 }
 
 fn into_key(f: AuditKeyFile) -> Option<AuditKey> {
