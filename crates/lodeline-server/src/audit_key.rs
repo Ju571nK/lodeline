@@ -7,10 +7,13 @@
 use ed25519_dalek::SigningKey;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
+use std::io::{self, Read};
 use std::path::Path;
 use time::OffsetDateTime;
 
 const KEY_FILE_NAME: &str = "audit-signing.key";
+/// A key file is about 250 bytes, so a file over this cap is not a key file.
+const MAX_KEY_FILE_BYTES: u64 = 4096;
 
 #[derive(Serialize, Deserialize)]
 struct AuditKeyFile {
@@ -29,23 +32,100 @@ pub struct AuditKey {
 }
 
 impl AuditKey {
-    /// Load `<dir>/audit-signing.key`, or generate + persist a fresh one.
+    /// Load `<dir>/audit-signing.key`, or generate + persist a fresh one when
+    /// the file is missing or does not parse. A path that cannot be read as a
+    /// regular file is left as it is.
     /// Returns `None` on any I/O/parse failure (signing disabled, never panics).
     pub fn load_or_create(dir: &Path) -> Option<AuditKey> {
         let path = dir.join(KEY_FILE_NAME);
-        if let Ok(bytes) = std::fs::read(&path) {
-            match serde_json::from_slice::<AuditKeyFile>(&bytes)
-                .ok()
-                .and_then(into_key)
-            {
-                Some(k) => return Some(k),
-                None => tracing::warn!(
+        match read_key_file(&path) {
+            Ok(bytes) => {
+                let key = (bytes.len() as u64 <= MAX_KEY_FILE_BYTES)
+                    .then(|| serde_json::from_slice::<AuditKeyFile>(&bytes).ok())
+                    .flatten()
+                    .and_then(into_key);
+                match key {
+                    Some(k) => return Some(k),
+                    None => tracing::warn!(
+                        path = %path.display(),
+                        "audit key file does not parse or is over the size cap; regenerating"
+                    ),
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                tracing::warn!(
                     path = %path.display(),
-                    "audit key file unreadable/corrupt; regenerating"
-                ),
+                    found = %e,
+                    "cannot read the audit key file; leaving it as it is"
+                );
+                return None;
             }
         }
         generate_and_persist(&path)
+    }
+}
+
+/// Reads a regular file, following links, up to one byte over the cap.
+fn read_key_file(path: &Path) -> io::Result<Vec<u8>> {
+    // Checked before the open, so that a device is not opened.
+    require_regular(&std::fs::metadata(path)?)?;
+    read_opened(path)
+}
+
+/// Opens without blocking and checks what was opened, because the path can
+/// change after the check in [`read_key_file`].
+fn read_opened(path: &Path) -> io::Result<Vec<u8>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    non_blocking(&mut options);
+    let file = options.open(path)?;
+    require_regular(&file.metadata()?)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_KEY_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(unix)]
+fn non_blocking(options: &mut std::fs::OpenOptions) {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Without O_NONBLOCK, opening a FIFO waits for a writer.
+    options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+}
+
+fn require_regular(metadata: &std::fs::Metadata) -> io::Result<()> {
+    if metadata.is_file() {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("not a regular file: {}", kind_name(metadata.file_type())),
+    ))
+}
+
+#[cfg(unix)]
+fn kind_name(kind: std::fs::FileType) -> &'static str {
+    use std::os::unix::fs::FileTypeExt;
+    if kind.is_dir() {
+        "a directory"
+    } else if kind.is_fifo() {
+        "a FIFO"
+    } else if kind.is_socket() {
+        "a socket"
+    } else if kind.is_char_device() || kind.is_block_device() {
+        "a device"
+    } else {
+        "a special file"
+    }
+}
+
+#[cfg(not(unix))]
+fn kind_name(kind: std::fs::FileType) -> &'static str {
+    if kind.is_dir() {
+        "a directory"
+    } else {
+        "a special file"
     }
 }
 
@@ -336,6 +416,199 @@ mod tests {
 
         chmod(&closed, 0o700);
         assert!(key.is_none());
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn a_folder_at_the_key_path_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::fs::create_dir(&path).unwrap();
+
+        assert!(AuditKey::load_or_create(dir.path()).is_none());
+
+        assert!(path.is_dir());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    fn fifo(path: &Path) {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `name` is a NUL-terminated path that lives across the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    }
+
+    /// Runs `f` on a thread, so that a call that never returns fails the test.
+    #[cfg(unix)]
+    fn within<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(f()));
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("still waiting on the FIFO")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_at_the_key_path_is_refused_without_waiting() {
+        use std::os::unix::fs::FileTypeExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        fifo(&path);
+        let folder = dir.path().to_path_buf();
+
+        let refused = within(move || AuditKey::load_or_create(&folder).is_none());
+
+        assert!(refused);
+        assert!(std::fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_fifo());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_something_other_than_a_regular_file_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        // A folder, a link loop and a device.
+        for target in [folder.as_path(), &path, Path::new("/dev/null")] {
+            std::os::unix::fs::symlink(target, &path).unwrap();
+
+            let key = AuditKey::load_or_create(dir.path());
+
+            assert!(key.is_none(), "{target:?}");
+            assert_eq!(std::fs::read_link(&path).unwrap(), target);
+            assert_eq!(names(dir.path()).len(), 2, "{target:?}");
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_a_key_file_is_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = AuditKey::load_or_create(dir.path()).unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        let target = dir.path().join("target");
+        std::fs::rename(&path, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        let second = AuditKey::load_or_create(dir.path()).unwrap();
+
+        assert_eq!(first.pubkey_id, second.pubkey_id);
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_this_server_cannot_read_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::fs::write(&path, b"not json").unwrap();
+        chmod(&path, 0o200);
+        // Root reads a 0200 file, so there is nothing to observe there.
+        if std::fs::File::open(&path).is_ok() {
+            return;
+        }
+
+        let key = AuditKey::load_or_create(dir.path());
+
+        assert!(key.is_none());
+        chmod(&path, 0o600);
+        assert!(
+            std::fs::read(&path).unwrap() == b"not json",
+            "the file changed"
+        );
+    }
+
+    #[test]
+    fn a_file_over_the_cap_is_regenerated() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = AuditKey::load_or_create(dir.path()).unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        // Still valid JSON, so only its size can refuse it.
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes.resize(5000, b' ');
+        std::fs::write(&path, &bytes).unwrap();
+
+        let second = AuditKey::load_or_create(dir.path()).unwrap();
+
+        assert_ne!(first.pubkey_id, second.pubkey_id);
+        assert!(std::fs::metadata(&path).unwrap().len() < 4096);
+        #[cfg(unix)]
+        assert_eq!(mode(&path), 0o600);
+    }
+
+    #[test]
+    fn a_key_file_at_the_cap_is_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = AuditKey::load_or_create(dir.path()).unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes.resize(MAX_KEY_FILE_BYTES as usize, b' ');
+        std::fs::write(&path, &bytes).unwrap();
+
+        let second = AuditKey::load_or_create(dir.path()).unwrap();
+
+        assert_eq!(first.pubkey_id, second.pubkey_id);
+    }
+
+    #[test]
+    fn no_more_than_one_byte_over_the_cap_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::fs::write(&path, vec![b'x'; 100_000]).unwrap();
+
+        let bytes = read_key_file(&path).unwrap();
+
+        assert_eq!(bytes.len() as u64, MAX_KEY_FILE_BYTES + 1);
+    }
+
+    /// The FIFO can appear after the type check, so the open itself must not
+    /// wait on it.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_that_appears_after_the_check_does_not_block_the_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        fifo(&path);
+
+        let refused = within(move || read_opened(&path).map_err(|e| e.kind()));
+
+        assert_eq!(refused, Err(io::ErrorKind::InvalidInput));
+    }
+
+    /// A socket cannot be opened at all, so this error shows that the type is
+    /// checked before the open.
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_is_refused_before_it_is_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s");
+        let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+
+        let refused = read_key_file(&path).unwrap_err();
+
+        assert_eq!(refused.to_string(), "not a regular file: a socket");
+    }
+
+    // `load_or_create` stops before the write for these paths, but a path can
+    // change between its read and the write.
+    #[cfg(unix)]
+    #[test]
+    fn a_write_that_cannot_replace_the_path_leaves_it_and_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::fs::create_dir_all(path.join("occupied")).unwrap();
+        assert!(write_key_file(&path, b"x").is_err());
+        assert_eq!(names(dir.path()), [KEY_FILE_NAME]);
+
+        std::fs::remove_dir_all(&path).unwrap();
+        std::os::unix::fs::symlink(&path, &path).unwrap();
+        assert!(write_key_file(&path, b"x").is_err());
         assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
     }
 }
