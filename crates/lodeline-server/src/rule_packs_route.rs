@@ -1,6 +1,6 @@
 //! `GET /v1/rule-packs?host_id=X` — serve the signed pack-set bundle with
 //! ETag-based 304. Mirrors policy_route; 404 when no bundle is configured.
-use crate::{allowlist, app::SharedState};
+use crate::{allowlist, app::SharedState, regular_file};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
@@ -33,7 +33,7 @@ pub async fn get_rule_packs(
         )
             .into_response();
     };
-    let bytes = match std::fs::read(path) {
+    let bytes = match regular_file::read(path, None) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (

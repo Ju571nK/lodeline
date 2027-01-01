@@ -1,8 +1,8 @@
 //! `GET /v1/policy?host_id=X` — serve the operator-signed policy bundle
 //! with ETag-based 304 handling.
 
-use crate::allowlist;
 use crate::app::SharedState;
+use crate::{allowlist, regular_file};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
@@ -29,7 +29,7 @@ pub async fn get_policy(
             .into_response();
     }
 
-    let bytes = match std::fs::read(&state.policy_bundle_path) {
+    let bytes = match regular_file::read(&state.policy_bundle_path, None) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (StatusCode::NOT_FOUND, Json(json!({"error": "no_policy"}))).into_response();

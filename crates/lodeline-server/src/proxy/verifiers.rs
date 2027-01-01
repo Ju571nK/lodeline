@@ -21,6 +21,7 @@
 //! as broken and denies everything until the write completes. Reloads are
 //! serialized by a mutex.
 
+use crate::regular_file;
 use anyhow::{bail, Context, Result};
 use lodeline_proxy_api::verifier;
 use parking_lot::RwLock;
@@ -184,19 +185,8 @@ pub fn read_owner_only_file(path: &Path, max: u64) -> Result<(Vec<u8>, Stamp)> {
         bail!("{} must not be a symlink", path.display());
     }
     let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW);
-    }
-    let file = opts
-        .open(path)
+    let (file, meta) = regular_file::open(path, opts.read(true), true)
         .with_context(|| format!("open {}", path.display()))?;
-    let meta = file.metadata()?;
-    if !meta.is_file() {
-        bail!("{} is not a regular file", path.display());
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
