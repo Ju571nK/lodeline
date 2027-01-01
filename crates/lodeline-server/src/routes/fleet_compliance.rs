@@ -1,5 +1,6 @@
 //! GET /v1/fleet/compliance — raw policy compliance signals (no derived score).
 
+use super::policy_meta::bundle_meta;
 use crate::{app::SharedState, regular_file};
 use axum::extract::{Query, State};
 use axum::response::IntoResponse;
@@ -20,7 +21,7 @@ pub async fn get_fleet_compliance(
     let server_version: Option<i64> = regular_file::read(&state.policy_bundle_path, None)
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| v.get("policy_version").and_then(|n| n.as_i64()));
+        .and_then(|v| bundle_meta(&v).policy_version.as_i64());
 
     let mut hosts = state.fleet_index.snapshot_all();
     hosts.sort_by_key(|h| h.host_id.clone());
@@ -39,7 +40,9 @@ pub async fn get_fleet_compliance(
         .iter()
         .map(|h| {
             let applied = h.policy_state.last_applied_policy_version;
-            let drift = server_version.map(|s| (s - applied).max(0)).unwrap_or(0);
+            let drift = server_version
+                .map(|s| s.saturating_sub(applied).max(0))
+                .unwrap_or(0);
             ComplianceRow {
                 host_id: h.host_id.clone(),
                 hostname: h.hostname().map(str::to_string),

@@ -99,9 +99,12 @@ pub struct FleetSize {
     pub active_window_days: u32,
 }
 
-/// `GET /v1/policy/meta`. Each field is copied from the policy bundle on disk
-/// without validation: whatever JSON the bundle holds under that key, or
-/// `null` when the key is missing.
+/// `GET /v1/policy/meta`. Each value is copied from the policy bundle on disk
+/// without validation: whatever JSON the bundle holds, or `null` when the key
+/// is missing. In a bundle with a `signed_envelope` object, `policy_version` and
+/// `valid_until` come from that object, and `signed_at` is its `issued_at`.
+/// Otherwise the three come from top-level keys of the same names.
+/// `signing_pubkey_id` is always the top-level key.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PolicyMeta {
     pub policy_version: Value,
