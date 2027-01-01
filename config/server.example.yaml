@@ -131,7 +131,8 @@ policy_bundle_path: "/var/lib/lodeline-server/signed-policy.json"
 #   # server refuses to start. JSON, mode 0600, owned by the server user, not a symlink:
 #   #   {"entries":[{"key_id":"op-1","name":"operator","verifier":"<sha256 hex of token>",
 #   #     "scope":"identity|config","caller_cert_fingerprint":"<blake3 hex of the caller cert DER>",
-#   #     "not_after":"2027-01-01T00:00:00Z"}]}
+#   #     "not_after":"<end time, RFC 3339 UTC>"}]}
+#   # Replace <end time, RFC 3339 UTC> with a time after today.
 #   # At most 2 non-expired entries per scope. Generate an entry with
 #   # `lodeline-server proxy verifier-new --scope identity --caller-fingerprint <fp>`.
 #   # Edit it via a new file + rename over the old one (tmp + rename), or send SIGHUP

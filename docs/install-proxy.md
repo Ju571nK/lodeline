@@ -235,14 +235,17 @@ proxy:
 
 Two scopes are used here: `identity` (register, fingerprint, enable, retire, delete-content) and
 `config` (set config, disable). Each token is bound to the management certificate.
-`verifier-new` prints the token once on stdout and the file entry on stderr:
+`verifier-new` prints the token once on stdout and the file entry on stderr.
+Before you run the commands, set `NOT_AFTER` to the time when the tokens must stop
+working. Use a time after today, written like `YYYY-MM-DDTHH:MM:SSZ`:
 
 ```sh
 umask 077
+NOT_AFTER='<end time, RFC 3339 UTC>'
 lodeline-server proxy verifier-new --scope identity --caller-cert mgmt.crt \
-  --key-id op-identity --not-after 2027-06-01T00:00:00Z > mgmt-identity.token 2> identity.entry
+  --key-id op-identity --not-after "$NOT_AFTER" > mgmt-identity.token 2> identity.entry
 lodeline-server proxy verifier-new --scope config --caller-cert mgmt.crt \
-  --key-id op-config --not-after 2027-06-01T00:00:00Z > mgmt-config.token 2> config.entry
+  --key-id op-config --not-after "$NOT_AFTER" > mgmt-config.token 2> config.entry
 chmod 600 mgmt-identity.token mgmt-config.token    # already 0600 under the umask
 ```
 
