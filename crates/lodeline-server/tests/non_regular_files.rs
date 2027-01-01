@@ -1,0 +1,350 @@
+//! Files the server reads per request or on reload are read only when they are
+//! regular files. Every call runs on a thread with a deadline, so that a read
+//! that never returns fails the test instead of hanging the suite.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use lodeline_server::app::{build_router, AppState};
+use lodeline_server::auth::ReadToken;
+use lodeline_server::fleet_index::FleetIndex;
+use lodeline_server::persist::HighWater;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tower::ServiceExt;
+
+const POLICY_FILE: &str = "signed-policy.json";
+const RULE_PACKS_FILE: &str = "signed-rule-packs.json";
+const EVENT_ID: &str = "00000000-0000-0000-0000-00000000000a";
+
+fn within<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(f()));
+    rx.recv_timeout(Duration::from_secs(10))
+        .expect("the call did not return in time")
+}
+
+fn state_in(dir: &Path) -> Arc<AppState> {
+    Arc::new(AppState {
+        events_out_dir: dir.join("events"),
+        policy_bundle_path: dir.join(POLICY_FILE),
+        rule_packs_bundle_path: Some(dir.join(RULE_PACKS_FILE)),
+        artifacts_dir: None,
+        high_water_path: dir.join(".high-water.json"),
+        allowlist: parking_lot::RwLock::new(None),
+        high_water: Mutex::new(HighWater::default()),
+        fleet_index: FleetIndex::new(),
+        read_token: ReadToken(Some("t".into())),
+        active_window_days: 7,
+        audit_key: None,
+        audit_head: Mutex::new(None),
+        allowlist_path: None,
+        enroll: None,
+        events_require_cert_host_match: false,
+    })
+}
+
+async fn call(app: &axum::Router, method: &str, uri: &str, body: Vec<u8>) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("authorization", "Bearer t")
+        .header("content-type", "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// `GET uri` on a server whose folder is `dir`, after one host has reported.
+fn get(dir: &Path, uri: &'static str) -> (StatusCode, Value) {
+    let state = state_in(dir);
+    within(move || {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let app = build_router(state);
+            let events = json!({
+                "envelope": {"host_id": "h-1", "schema_version": 1},
+                "events": [{"event_id": EVENT_ID, "sequence": 1, "payload": {
+                    "schema_version": 1,
+                    "event_id": EVENT_ID,
+                    "ts": "2026-05-11T00:00:00Z",
+                    "host_id": "h-1",
+                    "agent_version": "0.1.0",
+                    "severity": "warn",
+                    "source": {"kind": "agent"},
+                    "subject": {"kind": "self"},
+                    "evidence": {"kind": "host_id_conflict", "observed_status": 200},
+                    "target_id": null
+                }}],
+            });
+            let body = serde_json::to_vec(&events).unwrap();
+            let (status, _) = call(&app, "POST", "/v1/events", body).await;
+            assert_eq!(status, StatusCode::OK);
+            call(&app, "GET", uri, Vec::new()).await
+        })
+    })
+}
+
+/// Puts something other than a regular file at both bundle paths, then checks
+/// that each route gives the answer it gives for a file it cannot read.
+fn assert_routes_refuse(make: impl Fn(&Path), still_there: impl Fn(&Path) -> bool) {
+    let dir = tempfile::tempdir().unwrap();
+    for file in [POLICY_FILE, RULE_PACKS_FILE] {
+        make(&dir.path().join(file));
+    }
+
+    let (status, body) = get(dir.path(), "/v1/policy?host_id=h-1");
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "policy");
+    assert_eq!(body["error"], "bundle_read_failed", "policy");
+
+    let (status, body) = get(dir.path(), "/v1/policy/meta");
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "policy meta");
+    assert_eq!(
+        body["error"]["message"], "bundle read failed",
+        "policy meta"
+    );
+
+    let (status, body) = get(dir.path(), "/v1/fleet/compliance");
+    assert_eq!(status, StatusCode::OK, "compliance");
+    assert_eq!(body["rows"][0]["host_id"], "h-1", "compliance");
+    assert_eq!(
+        body["rows"][0]["server_current_policy_version"],
+        Value::Null,
+        "compliance"
+    );
+
+    let (status, body) = get(dir.path(), "/v1/rule-packs?host_id=h-1");
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "rule packs");
+    assert_eq!(body["error"], "bundle_read_failed", "rule packs");
+
+    for file in [POLICY_FILE, RULE_PACKS_FILE] {
+        assert!(still_there(&dir.path().join(file)), "{file} changed");
+    }
+}
+
+#[test]
+fn a_directory_at_a_bundle_path_gets_the_unreadable_answer() {
+    assert_routes_refuse(|p| std::fs::create_dir(p).unwrap(), Path::is_dir);
+}
+
+fn write_bundles(dir: &Path) {
+    let bundle = serde_json::to_vec(&json!({"etag": "e1", "policy_version": 7})).unwrap();
+    for file in [POLICY_FILE, RULE_PACKS_FILE] {
+        std::fs::write(dir.join(file), &bundle).unwrap();
+    }
+}
+
+fn assert_routes_serve(dir: &Path) {
+    let (status, body) = get(dir, "/v1/policy?host_id=h-1");
+    assert_eq!((status, &body["etag"]), (StatusCode::OK, &json!("e1")));
+    let (status, body) = get(dir, "/v1/policy/meta");
+    assert_eq!(
+        (status, &body["policy_version"]),
+        (StatusCode::OK, &json!(7))
+    );
+    let (status, body) = get(dir, "/v1/fleet/compliance");
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["rows"][0]["server_current_policy_version"], 7);
+    let (status, body) = get(dir, "/v1/rule-packs?host_id=h-1");
+    assert_eq!((status, &body["etag"]), (StatusCode::OK, &json!("e1")));
+}
+
+#[test]
+fn regular_bundle_files_are_served() {
+    let dir = tempfile::tempdir().unwrap();
+    write_bundles(dir.path());
+    assert_routes_serve(dir.path());
+}
+
+#[cfg(unix)]
+mod unix {
+    use super::*;
+    use lodeline_server::audit_key::AuditKey;
+    use lodeline_server::proxy::audit::{AuditEntry, MgmtAudit, AUDIT_FILE};
+    use lodeline_server::proxy::verifiers::{AuthOutcome, MgmtAuth};
+    use std::os::unix::fs::{symlink, FileTypeExt, PermissionsExt};
+
+    const FP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    fn fifo(path: &Path) {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `name` is a NUL-terminated path that lives across the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    }
+
+    fn is_fifo(path: &Path) -> bool {
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_fifo())
+    }
+
+    fn is_dev_zero_link(path: &Path) -> bool {
+        std::fs::read_link(path).is_ok_and(|t| t == Path::new("/dev/zero"))
+    }
+
+    #[test]
+    fn a_fifo_at_a_bundle_path_gets_the_unreadable_answer() {
+        assert_routes_refuse(fifo, is_fifo);
+    }
+
+    #[test]
+    fn a_link_to_dev_zero_at_a_bundle_path_gets_the_unreadable_answer() {
+        assert_routes_refuse(|p| symlink("/dev/zero", p).unwrap(), is_dev_zero_link);
+    }
+
+    #[test]
+    fn links_to_regular_bundle_files_are_served() {
+        let dir = tempfile::tempdir().unwrap();
+        write_bundles(dir.path());
+        for file in [POLICY_FILE, RULE_PACKS_FILE] {
+            let target = dir.path().join(format!("{file}.target"));
+            std::fs::rename(dir.path().join(file), &target).unwrap();
+            symlink(&target, dir.path().join(file)).unwrap();
+        }
+        assert_routes_serve(dir.path());
+    }
+
+    fn write_verifiers(path: &Path) {
+        let entries = json!({"entries": [{
+            "key_id": "k1",
+            "name": "alice",
+            "verifier": lodeline_proxy_api::verifier::verifier_for("tok"),
+            "scope": "identity",
+            "caller_cert_fingerprint": FP,
+        }]});
+        std::fs::write(path, serde_json::to_vec(&entries).unwrap()).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    fn authenticate(auth: &MgmtAuth) -> AuthOutcome {
+        auth.authenticate(FP, Some("tok"), time::OffsetDateTime::now_utc())
+    }
+
+    fn obstacles() -> [(&'static str, fn(&Path)); 3] {
+        [
+            ("fifo", fifo),
+            ("directory", |p| std::fs::create_dir(p).unwrap()),
+            ("link to /dev/zero", |p| symlink("/dev/zero", p).unwrap()),
+        ]
+    }
+
+    #[test]
+    fn a_verifier_path_that_is_not_a_regular_file_refuses_the_boot_load() {
+        for (what, make) in obstacles() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("verifiers.json");
+            make(&path);
+            let load = path.clone();
+
+            let refused = within(move || MgmtAuth::load(&load).is_err());
+
+            assert!(refused, "{what}");
+            assert!(std::fs::symlink_metadata(&path).is_ok(), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_reload_of_a_path_that_is_not_a_regular_file_denies_all() {
+        for (what, make) in obstacles() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("verifiers.json");
+            write_verifiers(&path);
+            let auth = Arc::new(MgmtAuth::load(&path).unwrap());
+            assert!(matches!(authenticate(&auth), AuthOutcome::Ok(_)), "{what}");
+            std::fs::remove_file(&path).unwrap();
+            make(&path);
+
+            // The path a request takes, then the path SIGHUP takes.
+            let reload = auth.clone();
+            within(move || reload.refresh_if_changed());
+            assert_eq!(authenticate(&auth), AuthOutcome::Denied, "{what}");
+            let reload = auth.clone();
+            within(move || reload.reload());
+            assert_eq!(authenticate(&auth), AuthOutcome::Denied, "{what}");
+            assert!(std::fs::symlink_metadata(&path).is_ok(), "{what}");
+        }
+    }
+
+    fn open_audit(dir: &Path) -> anyhow::Result<MgmtAudit> {
+        MgmtAudit::open(dir, AuditKey::load_or_create(dir).unwrap())
+    }
+
+    fn entry() -> AuditEntry {
+        AuditEntry {
+            action: "proxy.enable".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn an_audit_path_that_is_not_a_regular_file_refuses_the_boot_open() {
+        for (what, make) in obstacles() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(AUDIT_FILE);
+            make(&path);
+            let folder = dir.path().to_path_buf();
+
+            let refused = within(move || open_audit(&folder).is_err());
+
+            assert!(refused, "{what}");
+            assert!(std::fs::symlink_metadata(&path).is_ok(), "{what}");
+        }
+    }
+
+    /// An open audit log whose file has been replaced by `make`.
+    fn replaced_audit(make: fn(&Path), appended: bool) -> (tempfile::TempDir, Arc<MgmtAudit>) {
+        let dir = tempfile::tempdir().unwrap();
+        let audit = open_audit(dir.path()).unwrap();
+        let path: PathBuf = dir.path().join(AUDIT_FILE);
+        if appended {
+            audit.append(entry()).unwrap();
+            std::fs::remove_file(&path).unwrap();
+        }
+        make(&path);
+        (dir, Arc::new(audit))
+    }
+
+    #[test]
+    fn an_audit_read_of_a_path_that_is_not_a_regular_file_is_an_error() {
+        for (what, make) in obstacles() {
+            let (_dir, audit) = replaced_audit(make, false);
+
+            let refused = within(move || audit.read(0, 10).is_err());
+
+            assert!(refused, "{what}");
+        }
+    }
+
+    #[test]
+    fn an_audit_append_to_a_path_that_is_not_a_regular_file_is_an_error() {
+        for (what, make) in obstacles() {
+            // A first append reads the tail; a later one only opens for append.
+            for appended in [false, true] {
+                let (_dir, audit) = replaced_audit(make, appended);
+
+                let refused = within(move || audit.append(entry()).is_err());
+
+                assert!(refused, "{what}, appended before: {appended}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_regular_audit_file_is_appended_and_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let audit = open_audit(dir.path()).unwrap();
+        audit.append(entry()).unwrap();
+
+        let (records, next) = audit.read(0, 10).unwrap();
+
+        assert_eq!((records.len(), next), (1, None));
+        assert!(open_audit(dir.path()).is_ok());
+    }
+}
