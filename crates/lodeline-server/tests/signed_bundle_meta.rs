@@ -172,3 +172,18 @@ async fn a_bundle_with_neither_shape_answers_null() {
     assert_eq!(row["server_current_policy_version"], Value::Null);
     assert_eq!(row["version_drift"], 0);
 }
+
+#[tokio::test]
+async fn a_null_envelope_leaves_the_top_level_fields_in_force() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("signed-policy.json"),
+        r#"{"signed_envelope":null,"policy_version":4,"signed_at":"2026-10-01T00:00:00Z"}"#,
+    )
+    .unwrap();
+
+    let (_, meta) = call(&app_in(dir.path()), "GET", "/v1/policy/meta", vec![]).await;
+
+    assert_eq!(meta["policy_version"], 4);
+    assert_eq!(meta["signed_at"], "2026-10-01T00:00:00Z");
+}
