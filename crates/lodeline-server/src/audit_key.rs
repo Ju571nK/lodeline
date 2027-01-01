@@ -103,10 +103,14 @@ fn generate_and_persist(path: &Path) -> Option<AuditKey> {
 fn write_key_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
-    // A rename would also replace a file this server cannot write, such as a
-    // key that another account owns. Leave such a file in place.
-    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
-        std::fs::OpenOptions::new().write(true).open(path)?;
+    // A rename would also replace a key that this server cannot write, such as
+    // one that another account owns, or a link to one. Leave it in place.
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() => {
+            std::fs::OpenOptions::new().write(true).open(path)?;
+        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
     }
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     // Opened 0600 or narrower; dropped, and so removed, on any failure below.
