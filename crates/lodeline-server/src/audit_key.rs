@@ -280,4 +280,58 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"not json");
         assert_eq!(names(dir.path()), [KEY_FILE_NAME]);
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_a_key_file_this_server_cannot_write_is_kept() {
+        for target_mode in [0o400, 0o000] {
+            let dir = tempfile::tempdir().unwrap();
+            let target = dir.path().join("target");
+            std::fs::write(&target, b"not json").unwrap();
+            chmod(&target, target_mode);
+            // Root opens such a file for writing, so there is nothing to observe there.
+            if std::fs::OpenOptions::new()
+                .write(true)
+                .open(&target)
+                .is_ok()
+            {
+                return;
+            }
+            let path = dir.path().join(KEY_FILE_NAME);
+            std::os::unix::fs::symlink(&target, &path).unwrap();
+
+            let key = AuditKey::load_or_create(dir.path());
+
+            assert!(key.is_none(), "target mode {target_mode:o}");
+            assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+            chmod(&target, 0o600);
+            assert!(
+                std::fs::read(&target).unwrap() == b"not json",
+                "the target changed"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_into_a_folder_this_server_cannot_search_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let closed = dir.path().join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        let target = closed.join("target");
+        std::fs::write(&target, b"not json").unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        chmod(&closed, 0o000);
+        // Root searches a 0000 folder, so there is nothing to observe there.
+        if std::fs::metadata(&target).is_ok() {
+            return;
+        }
+
+        let key = AuditKey::load_or_create(dir.path());
+
+        chmod(&closed, 0o700);
+        assert!(key.is_none());
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+    }
 }
