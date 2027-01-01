@@ -17,6 +17,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 
 ### Changed
 
+- On Linux and macOS, `lodeline-server` now creates `audit-signing.key` with mode 0600 from the start, and when it replaces the file it replaces a symlink at that path instead of writing through it.
 - A `.claude.json` over 16 MiB and a `managed-mcp.json` over 1 MiB now report an error where they were skipped before. An over-cap `.claude.json` fails that user's Claude row. An over-cap `managed-mcp.json` applies to the whole host, so it fails each user's Claude row. `lodeline scan` now reports an error for a Codex tool cache file over 8 MiB, or cache files over 32 MiB together, where it skipped them before. The agent already reported an error for those.
 - `lodeline-proxy` now refuses a request with a key that differs from a key it reads only by letter case, such as `Method` or `params.Name`, with 400 `-32600`, and does not forward it. Letter case includes the long s (U+017F) and the Kelvin sign (U+212A), which some JSON readers treat as `s` and `k`. A request that carries only such a spelling of `params.name` gets this answer instead of `-32602`.
 - `lodeline-sign keygen` no longer replaces a file or symlink that already exists at `--out`. It exits with an error that names the path and writes nothing. On Linux and macOS it now creates the key file with mode 0600.
