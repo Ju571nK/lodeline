@@ -36,12 +36,21 @@ pub async fn get_policy_meta(State(state): State<SharedState>) -> impl IntoRespo
             );
         }
     };
-    let field = |k: &str| v.get(k).cloned().unwrap_or(Value::Null);
-    Json(PolicyMeta {
-        policy_version: field("policy_version"),
-        signed_at: field("signed_at"),
-        signing_pubkey_id: field("signing_pubkey_id"),
-        valid_until: field("valid_until"),
-    })
-    .into_response()
+    Json(bundle_meta(&v)).into_response()
+}
+
+/// The envelope wins over top-level keys of the same name: it is the part that
+/// the signature covers and that agents apply.
+pub(super) fn bundle_meta(bundle: &Value) -> PolicyMeta {
+    let field = |v: &Value, k: &str| v.get(k).cloned().unwrap_or(Value::Null);
+    let (signed, signed_at) = match bundle.get("signed_envelope").filter(|e| e.is_object()) {
+        Some(envelope) => (envelope, "issued_at"),
+        None => (bundle, "signed_at"),
+    };
+    PolicyMeta {
+        policy_version: field(signed, "policy_version"),
+        signed_at: field(signed, signed_at),
+        signing_pubkey_id: field(bundle, "signing_pubkey_id"),
+        valid_until: field(signed, "valid_until"),
+    }
 }
