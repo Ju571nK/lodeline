@@ -187,3 +187,31 @@ async fn a_null_envelope_leaves_the_top_level_fields_in_force() {
     assert_eq!(meta["policy_version"], 4);
     assert_eq!(meta["signed_at"], "2026-10-01T00:00:00Z");
 }
+
+/// The compliance row of a host at `applied`, beside a bundle that names `server`.
+/// The route does not verify, so the edited envelope is read as written.
+async fn row_for(server: i64, applied: i64) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    write_signed_bundle(dir.path(), |b| {
+        b["signed_envelope"]["policy_version"] = json!(server)
+    });
+    let app = app_in(dir.path());
+    report_applied(&app, applied).await;
+    let (status, body) = call(&app, "GET", "/v1/fleet/compliance", vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+    body["rows"][0].clone()
+}
+
+#[tokio::test]
+async fn an_out_of_range_applied_version_caps_the_drift() {
+    for (server, applied) in [(7, i64::MIN), (i64::MAX, -1)] {
+        let row = row_for(server, applied).await;
+        assert_eq!(row["version_drift"], i64::MAX, "{server} {applied}");
+    }
+}
+
+#[tokio::test]
+async fn an_out_of_range_bundle_version_gives_no_drift() {
+    let row = row_for(i64::MIN, 5).await;
+    assert_eq!(row["version_drift"], 0);
+}
