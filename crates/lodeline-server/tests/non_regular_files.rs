@@ -1,5 +1,6 @@
-//! Files the server reads per request or on reload are read only when they are
-//! regular files. Every call runs on a thread with a deadline, so that a read
+//! Files the server reads per request, on reload or at start-up, and the event
+//! files it appends to, are opened only when they are regular files. Every call
+//! runs on a thread with a deadline, so that a read
 //! that never returns fails the test instead of hanging the suite.
 
 use axum::body::Body;
@@ -64,29 +65,33 @@ async fn call(app: &axum::Router, method: &str, uri: &str, body: Vec<u8>) -> (St
     )
 }
 
+/// A batch with one event from `h-1`.
+fn one_event() -> Vec<u8> {
+    let events = json!({
+        "envelope": {"host_id": "h-1", "schema_version": 1},
+        "events": [{"event_id": EVENT_ID, "sequence": 1, "payload": {
+            "schema_version": 1,
+            "event_id": EVENT_ID,
+            "ts": "2026-05-11T00:00:00Z",
+            "host_id": "h-1",
+            "agent_version": "0.1.0",
+            "severity": "warn",
+            "source": {"kind": "agent"},
+            "subject": {"kind": "self"},
+            "evidence": {"kind": "host_id_conflict", "observed_status": 200},
+            "target_id": null
+        }}],
+    });
+    serde_json::to_vec(&events).unwrap()
+}
+
 /// `GET uri` on a server whose folder is `dir`, after one host has reported.
 fn get(dir: &Path, uri: &'static str) -> (StatusCode, Value) {
     let state = state_in(dir);
     within(move || {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let app = build_router(state);
-            let events = json!({
-                "envelope": {"host_id": "h-1", "schema_version": 1},
-                "events": [{"event_id": EVENT_ID, "sequence": 1, "payload": {
-                    "schema_version": 1,
-                    "event_id": EVENT_ID,
-                    "ts": "2026-05-11T00:00:00Z",
-                    "host_id": "h-1",
-                    "agent_version": "0.1.0",
-                    "severity": "warn",
-                    "source": {"kind": "agent"},
-                    "subject": {"kind": "self"},
-                    "evidence": {"kind": "host_id_conflict", "observed_status": 200},
-                    "target_id": null
-                }}],
-            });
-            let body = serde_json::to_vec(&events).unwrap();
-            let (status, _) = call(&app, "POST", "/v1/events", body).await;
+            let (status, _) = call(&app, "POST", "/v1/events", one_event()).await;
             assert_eq!(status, StatusCode::OK);
             call(&app, "GET", uri, Vec::new()).await
         })
@@ -168,6 +173,9 @@ fn regular_bundle_files_are_served() {
 mod unix {
     use super::*;
     use lodeline_server::audit_key::AuditKey;
+    use lodeline_server::boot_rebuild::rebuild_from_jsonl;
+    use lodeline_server::jsonl_scan::{find_by_id, scan, ScanFilters};
+    use lodeline_server::persist::receive_times_path;
     use lodeline_server::proxy::audit::{AuditEntry, MgmtAudit, AUDIT_FILE};
     use lodeline_server::proxy::verifiers::{AuthOutcome, MgmtAuth};
     use std::os::unix::fs::{symlink, FileTypeExt, PermissionsExt};
@@ -210,6 +218,238 @@ mod unix {
             symlink(&target, dir.path().join(file)).unwrap();
         }
         assert_routes_serve(dir.path());
+    }
+
+    const HOSTS: [&str; 4] = [
+        "0190b8a0-1111-7abc-8def-000000000001",
+        "0190b8a0-2222-7abc-8def-000000000002",
+        "0190b8a0-3333-7abc-8def-000000000003",
+        "0190b8a0-4444-7abc-8def-000000000004",
+    ];
+    const DAY_FILE: &str = "received-2026-05-17.jsonl";
+
+    fn fifo_and_directory() -> [Obstacle; 2] {
+        let [fifo, directory, _] = obstacles();
+        [fifo, directory]
+    }
+
+    fn dev_zero() -> [Obstacle; 1] {
+        let [_, _, link] = obstacles();
+        [link]
+    }
+
+    fn untouched(what: &str, path: &Path) -> bool {
+        match what {
+            "fifo" => is_fifo(path),
+            "directory" => path.is_dir(),
+            _ => is_dev_zero_link(path),
+        }
+    }
+
+    /// An event of 2026-05-17 whose id carries that day.
+    fn event_id(seq: u128) -> uuid::Uuid {
+        let ms = (time::macros::datetime!(2026-05-17 12:00 UTC).unix_timestamp() as u128) * 1000;
+        uuid::Uuid::from_u128((ms << 80) | (0x7abc << 64) | (0x8def << 48) | seq)
+    }
+
+    fn host_meta_line(host_id: &str) -> String {
+        let line = json!({
+            "schema_version": 1,
+            "event_id": event_id(1),
+            "ts": "2026-05-17T12:00:00Z",
+            "host_id": host_id,
+            "agent_version": "0.5.0",
+            "severity": "info",
+            "source": {"kind": "agent"},
+            "subject": {"kind": "self"},
+            "evidence": {
+                "kind": "host_meta_snapshot",
+                "snapshot": {
+                    "hostname": "alice",
+                    "os_name": null, "os_version": null, "kernel_version": null,
+                    "architecture": null, "interfaces": [],
+                    "default_gateway_v4": null, "default_gateway_v6": null,
+                    "dns_servers": []
+                },
+                "is_reattestation": false
+            },
+            "target_id": null
+        });
+        format!("{line}\n")
+    }
+
+    fn good_file(events: &Path, host_id: &str) -> PathBuf {
+        let folder = events.join(host_id);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(DAY_FILE);
+        std::fs::write(&path, host_meta_line(host_id)).unwrap();
+        path
+    }
+
+    fn hostnames(events: &Path) -> Vec<(String, Option<String>)> {
+        let events = events.to_path_buf();
+        let map = within(move || rebuild_from_jsonl(&events).unwrap());
+        let mut names: Vec<_> = map
+            .iter()
+            .map(|(id, h)| (id.clone(), h.hostname().map(str::to_string)))
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn assert_rebuild_skips_event_files<const N: usize>(odd: [Obstacle; N]) {
+        let dir = tempfile::tempdir().unwrap();
+        good_file(dir.path(), HOSTS[0]);
+        let mut paths = Vec::new();
+        for (i, (what, make)) in odd.into_iter().enumerate() {
+            let path = dir
+                .path()
+                .join(HOSTS[0])
+                .join(format!("received-2026-05-1{i}.jsonl"));
+            make(&path);
+            paths.push((what, path));
+        }
+
+        assert_eq!(
+            hostnames(dir.path()),
+            [(HOSTS[0].to_string(), Some("alice".to_string()))]
+        );
+        for (what, path) in paths {
+            assert!(untouched(what, &path), "{what}");
+        }
+    }
+
+    #[test]
+    fn rebuild_skips_a_fifo_and_a_directory_among_the_event_files() {
+        assert_rebuild_skips_event_files(fifo_and_directory());
+    }
+
+    #[test]
+    fn rebuild_skips_a_link_to_dev_zero_among_the_event_files() {
+        assert_rebuild_skips_event_files(dev_zero());
+    }
+
+    fn assert_rebuild_ignores_receive_times<const N: usize>(odd: [Obstacle; N]) {
+        for (what, make) in odd {
+            let dir = tempfile::tempdir().unwrap();
+            let events = good_file(dir.path(), HOSTS[0]);
+            let path = receive_times_path(&events);
+            make(&path);
+
+            assert_eq!(
+                hostnames(dir.path()),
+                [(HOSTS[0].to_string(), Some("alice".to_string()))],
+                "{what}"
+            );
+            assert!(untouched(what, &path), "{what}");
+        }
+    }
+
+    #[test]
+    fn rebuild_ignores_a_fifo_or_a_directory_at_a_receive_times_path() {
+        assert_rebuild_ignores_receive_times(fifo_and_directory());
+    }
+
+    #[test]
+    fn rebuild_ignores_a_link_to_dev_zero_at_a_receive_times_path() {
+        assert_rebuild_ignores_receive_times(dev_zero());
+    }
+
+    /// One host with a good file, and one host per odd entry with it at the
+    /// same day's name, so a scan or a search has to pass it.
+    fn assert_scans_skip<const N: usize>(odd: [Obstacle; N]) {
+        let dir = tempfile::tempdir().unwrap();
+        good_file(dir.path(), HOSTS[0]);
+        let mut paths = Vec::new();
+        for (host, (what, make)) in HOSTS[1..].iter().zip(odd) {
+            let folder = dir.path().join(host);
+            std::fs::create_dir(&folder).unwrap();
+            make(&folder.join(DAY_FILE));
+            paths.push((what, folder.join(DAY_FILE)));
+        }
+        let events = dir.path().to_path_buf();
+
+        let (page, found, absent) = within(move || {
+            let filters = ScanFilters {
+                limit: 10,
+                ..Default::default()
+            };
+            (
+                scan(&events, &filters).unwrap(),
+                find_by_id(&events, event_id(1)).unwrap(),
+                // Reads every file of the day before it gives up.
+                find_by_id(&events, event_id(2)).unwrap(),
+            )
+        });
+
+        let expected = json!(event_id(1));
+        assert_eq!(page.events.len(), 1);
+        assert_eq!(page.events[0]["event_id"], expected);
+        assert_eq!(found.unwrap()["event_id"], expected);
+        assert_eq!(absent, None);
+        for (what, path) in paths {
+            assert!(untouched(what, &path), "{what}");
+        }
+    }
+
+    #[test]
+    fn scans_skip_a_fifo_and_a_directory_among_the_event_files() {
+        assert_scans_skip(fifo_and_directory());
+    }
+
+    #[test]
+    fn scans_skip_a_link_to_dev_zero_among_the_event_files() {
+        assert_scans_skip(dev_zero());
+    }
+
+    /// Posts one event of `h-1` after `make` put something at the path of its
+    /// event file, or of that file's receive times, for today and tomorrow.
+    fn post_with(
+        make: fn(&Path),
+        at: fn(&Path) -> PathBuf,
+    ) -> (tempfile::TempDir, StatusCode, Value) {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("events").join("h-1");
+        std::fs::create_dir_all(&folder).unwrap();
+        let today = time::OffsetDateTime::now_utc().date();
+        for day in [today, today.next_day().unwrap()] {
+            make(&at(&folder.join(format!("received-{day}.jsonl"))));
+        }
+        let state = state_in(dir.path());
+        let (status, body) = within(move || {
+            tokio::runtime::Runtime::new().unwrap().block_on(async {
+                call(&build_router(state), "POST", "/v1/events", one_event()).await
+            })
+        });
+        (dir, status, body)
+    }
+
+    #[test]
+    fn a_batch_for_an_event_file_that_is_not_a_regular_file_is_not_stored() {
+        for (what, make) in obstacles() {
+            let (_dir, status, body) = post_with(make, Path::to_path_buf);
+
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{what}");
+            assert_eq!(body["error"], "persist_failed", "{what}");
+        }
+    }
+
+    #[test]
+    fn a_batch_is_stored_when_the_receive_times_path_is_not_a_regular_file() {
+        for (what, make) in obstacles() {
+            let (dir, status, _) = post_with(make, receive_times_path);
+
+            assert_eq!(status, StatusCode::OK, "{what}");
+            let folder = dir.path().join("events").join("h-1");
+            let stored: Vec<String> = std::fs::read_dir(folder)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|e| e == "jsonl") && p.is_file())
+                .map(|p| std::fs::read_to_string(p).unwrap())
+                .collect();
+            assert_eq!(stored.len(), 1, "{what}");
+            assert!(stored[0].contains(EVENT_ID), "{what}");
+        }
     }
 
     fn write_verifiers(path: &Path) {

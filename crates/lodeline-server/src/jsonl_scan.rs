@@ -3,6 +3,7 @@
 //! event_id first even when a late batch filed old ids under a newer date. Applies filters, stops
 //! at limit.
 
+use crate::regular_file;
 use lodeline_core::event::Event;
 use serde_json::Value;
 use std::path::Path;
@@ -56,7 +57,7 @@ pub fn find_by_id(events_out_dir: &Path, event_id: Uuid) -> std::io::Result<Opti
         }
         for d in &dates {
             let path = h.path().join(format!("received-{d}.jsonl"));
-            let bytes = match std::fs::read(&path) {
+            let bytes = match regular_file::read_quietly(&path) {
                 Ok(b) => b,
                 Err(_) => continue,
             };
@@ -155,7 +156,7 @@ pub fn scan(events_out_dir: &Path, f: &ScanFilters) -> std::io::Result<ScanResul
 
     'outer: for day in files.chunk_by(|a, b| a.1 == b.1) {
         for (_, _, path) in day {
-            let Ok(bytes) = std::fs::read(path) else {
+            let Ok(bytes) = regular_file::read_quietly(path) else {
                 continue;
             };
             for line in bytes.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
