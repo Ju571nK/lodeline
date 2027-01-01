@@ -551,15 +551,29 @@ fn uid(n: u32) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
 }
 
+/// A gap time `minutes` after a base one hour in the past. The server prunes a
+/// gap older than its retention, so the base follows the clock. It is read once
+/// per process, because a resend with other times is a conflict.
+fn gap_time(minutes: i64) -> String {
+    static BASE: std::sync::OnceLock<time::OffsetDateTime> = std::sync::OnceLock::new();
+    let base = *BASE.get_or_init(|| {
+        let now = time::OffsetDateTime::now_utc() - time::Duration::hours(1);
+        now.replace_nanosecond(0).unwrap()
+    });
+    (base + time::Duration::minutes(minutes))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap()
+}
+
 fn outage(n: u32, ended: serde_json::Value) -> serde_json::Value {
     serde_json::json!({"kind": "central_outage", "gap_id": uid(n),
-        "detected_at": "2026-10-11T00:00:00Z", "started_at": "2026-10-11T00:00:00Z",
+        "detected_at": gap_time(0), "started_at": gap_time(0),
         "ended_at": ended})
 }
 
 fn quarantine(n: u32, code: &str) -> serde_json::Value {
     serde_json::json!({"kind": "event_quarantined", "gap_id": uid(n),
-        "detected_at": "2026-10-11T00:00:00Z", "event_ids": [uid(900)], "code": code})
+        "detected_at": gap_time(0), "event_ids": [uid(900)], "code": code})
 }
 
 async fn post_status(fx: &Fx, px: &Px, body: &str) -> Resp {
@@ -2188,7 +2202,7 @@ async fn gap_upsert_is_idempotent_and_illegal_mutation_is_409() {
     assert_eq!(fx.ctx.store.entry("pxa").unwrap().gaps.len(), 2);
 
     // the only legal mutation: outage ended_at null -> value
-    let closed = outage(2, "2026-10-11T00:30:00Z".into());
+    let closed = outage(2, gap_time(30).into());
     let r = post_status(&fx, &a, &status_body("pxa", EPOCH, 2, vec![closed.clone()])).await;
     assert_eq!(ids(&parse(&r).acknowledged_gap_ids), vec![uid(2)]);
     let r = post_status(&fx, &a, &status_body("pxa", EPOCH, 3, vec![closed])).await;
@@ -2206,7 +2220,7 @@ async fn gap_upsert_is_idempotent_and_illegal_mutation_is_409() {
         .get();
     for (i, bad) in [
         outage(2, serde_json::Value::Null),
-        outage(2, "2026-10-11T00:45:00Z".into()),
+        outage(2, gap_time(45).into()),
     ]
     .into_iter()
     .enumerate()
