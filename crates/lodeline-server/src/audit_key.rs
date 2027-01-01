@@ -146,4 +146,117 @@ mod tests {
         let keydir = blocker.join("nope");
         assert!(AuditKey::load_or_create(&keydir).is_none());
     }
+
+    #[cfg(unix)]
+    fn names(dir: &Path) -> Vec<std::ffi::OsString> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect()
+    }
+
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::symlink_metadata(path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    }
+
+    #[cfg(unix)]
+    fn chmod(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn corrupt_file_is_replaced_not_rewritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::fs::write(&path, b"not json").unwrap();
+        chmod(&path, 0o644);
+        let other_name = dir.path().join("hard-link");
+        std::fs::hard_link(&path, &other_name).unwrap();
+
+        let k1 = AuditKey::load_or_create(dir.path()).unwrap();
+
+        // Not assert_eq: a failure must not print the key.
+        assert!(
+            std::fs::read(&other_name).unwrap() == b"not json",
+            "the corrupt file was rewritten in place"
+        );
+        assert_eq!(mode(&path), 0o600);
+        let k2 = AuditKey::load_or_create(dir.path()).unwrap();
+        assert_eq!(k1.pubkey_id, k2.pubkey_id);
+        assert_eq!(k1.pubkey_b64, k2.pubkey_b64);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn regeneration_replaces_a_symlink_and_leaves_its_target_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        std::fs::write(&target, b"keep me").unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        AuditKey::load_or_create(dir.path()).unwrap();
+
+        assert!(
+            std::fs::read(&target).unwrap() == b"keep me",
+            "the key was written through the symlink"
+        );
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
+        assert_eq!(mode(&path), 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unwritable_folder_is_none_and_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        chmod(dir.path(), 0o500);
+        // Root writes into a 0500 folder, so there is nothing to observe there.
+        if std::fs::write(dir.path().join("probe"), b"x").is_ok() {
+            return;
+        }
+
+        let key = AuditKey::load_or_create(dir.path());
+
+        let left = names(dir.path());
+        chmod(dir.path(), 0o700);
+        assert!(key.is_none());
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_replacement_is_none_and_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(KEY_FILE_NAME).join("occupied")).unwrap();
+
+        assert!(AuditKey::load_or_create(dir.path()).is_none());
+
+        assert_eq!(names(dir.path()), [KEY_FILE_NAME]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_this_server_cannot_write_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(KEY_FILE_NAME);
+        std::fs::write(&path, b"not json").unwrap();
+        chmod(&path, 0o400);
+        // Root opens a 0400 file for writing, so there is nothing to observe there.
+        if std::fs::OpenOptions::new().write(true).open(&path).is_ok() {
+            return;
+        }
+
+        assert!(AuditKey::load_or_create(dir.path()).is_none());
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"not json");
+        assert_eq!(names(dir.path()), [KEY_FILE_NAME]);
+    }
 }

@@ -806,4 +806,27 @@ mod tests {
             Some("597ec667-b843-47dc-af1a-276dc547283e")
         );
     }
+
+    // A umask is process wide. No other test in this binary depends on it.
+    #[cfg(unix)]
+    #[test]
+    fn write_0600_truncates_and_leaves_the_file_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("f");
+        let mode = || std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+        // SAFETY: umask has no preconditions.
+        let old = unsafe { libc::umask(0) };
+        let first = write_0600(&p, b"a longer first value");
+        let first_mode = first.map(|()| mode());
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let second = write_0600(&p, b"short");
+        // SAFETY: as above.
+        unsafe { libc::umask(old) };
+
+        assert_eq!(first_mode.unwrap(), 0o600);
+        second.unwrap();
+        assert_eq!(mode(), 0o600);
+        assert_eq!(std::fs::read(&p).unwrap(), b"short");
+    }
 }
