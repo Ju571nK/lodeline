@@ -5,6 +5,8 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "common/signed_host.rs"]
+mod signed_host;
 use common::{fs_event_timeout, policy_for_paths, TestAgentBuilder};
 use std::time::Duration;
 
@@ -108,4 +110,62 @@ async fn test_agent_runs_only_its_own_targets_unless_defaults_are_asked_for() {
     let ids = target_ids(&with_defaults).await;
     assert!(ids.len() > 1, "default targets missing: {ids:?}");
     with_defaults.join.abort();
+}
+
+#[cfg(feature = "operator-cli")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_agent_expands_default_targets_into_its_own_home() {
+    let td = tempfile::tempdir().unwrap();
+    let home = dunce::canonicalize(td.path()).unwrap();
+    let agent = TestAgentBuilder::new()
+        .policy("version: 1\n")
+        .home(&home)
+        .default_targets()
+        .start()
+        .await;
+
+    let resp = agent.control(&serde_json::json!({"cmd": "targets"})).await;
+    let claude: Vec<&str> = resp["targets"]["targets"]
+        .as_array()
+        .expect("targets payload")
+        .iter()
+        .flat_map(|t| t["globs"].as_array().unwrap())
+        .filter_map(|g| g.as_str())
+        .filter(|g| g.contains(".claude"))
+        .collect();
+    // The paths themselves stay out of the message: unpinned, they name real homes.
+    let outside = claude
+        .iter()
+        .filter(|g| !std::path::Path::new(g).starts_with(&home))
+        .count();
+    assert!(
+        !claude.is_empty() && outside == 0,
+        "{} Claude paths, {outside} of them outside the agent's home",
+        claude.len()
+    );
+    agent.join.abort();
+}
+
+/// The keystore a user of this host installed must not decide what a test agent accepts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_agent_ignores_the_keystore_in_the_config_home() {
+    let signer = signed_host::Host::new("version: 1\n");
+    let config = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(config.path().join("lodeline")).unwrap();
+    std::fs::copy(
+        signer.path("keystore.json"),
+        config.path().join("lodeline/policy-signing-pubkeys.pem"),
+    )
+    .unwrap();
+    std::env::set_var("XDG_CONFIG_HOME", config.path());
+
+    let agent = TestAgentBuilder::new().start().await;
+    let reply = agent.apply_policy(&signer.signed(1, "version: 1\n")).await;
+
+    let reply: serde_json::Value = serde_json::from_str(reply.trim()).unwrap();
+    assert_eq!(
+        reply["ok"], false,
+        "accepted with a key the test never gave it"
+    );
+    agent.join.abort();
 }
