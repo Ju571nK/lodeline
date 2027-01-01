@@ -650,20 +650,26 @@ fn a_named_hooks_file_that_is_not_a_regular_file_is_skipped_without_blocking() {
 }
 
 #[test]
-fn a_hooks_or_manifest_file_over_the_byte_cap_is_skipped() {
+fn a_hooks_or_manifest_file_over_the_byte_cap_fails_the_assessment() {
     let fx = fixture();
     let dir = fx.install("1.0.0", DESTRUCTIVE);
     fx.config(&format!("{ENABLED}{}", trusted(DEFAULT_KEY)));
     let padding = " ".repeat(MAX_JSON_BYTES as usize);
+    let over_cap = || {
+        matches!(
+            assess_user_findings(&fx.system, &fx.codex, &fx.home),
+            Err(crate::ai_guard::parser::AssessError::Parse { .. })
+        )
+    };
     fx.write(&default_file(&dir), &format!("{DESTRUCTIVE}{padding}"));
-    assert!(fx.destructive().is_empty());
+    assert!(over_cap());
     fx.write(&default_file(&dir), DESTRUCTIVE);
     assert_eq!(fx.destructive().len(), 1);
     fx.write(
         &dir.join(".codex-plugin").join("plugin.json"),
         &format!("{MANIFEST}{padding}"),
     );
-    assert!(fx.destructive().is_empty());
+    assert!(over_cap());
 }
 
 #[test]

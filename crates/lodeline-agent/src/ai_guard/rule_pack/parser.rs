@@ -1,5 +1,6 @@
 //! Phase 3b.7 — RulePackParser: generic AiGuardParser driven by a RulePack.
 
+use crate::ai_guard::parser::bounded_read;
 use crate::ai_guard::parser::mcp_scan::url_for_evidence;
 use crate::ai_guard::parser::{AiGuardParser, AssessError};
 use crate::ai_guard::rule_pack::matcher::{
@@ -126,15 +127,11 @@ impl AiGuardParser for RulePackParser {
                 });
             };
 
-            let text = match std::fs::read_to_string(&file_path) {
+            let cap = bounded_read::MAX_CONFIG_BYTES;
+            let text = match bounded_read::read_to_string(&file_path, cap) {
                 Ok(s) => s,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(source) => {
-                    return Err(AssessError::Io {
-                        path: file_path,
-                        source,
-                    })
-                }
+                Err(source) => return Err(AssessError::from_read(&file_path, source)),
             };
 
             // Tier-2 gates: every `when` condition must hold (its selector finds
@@ -798,5 +795,23 @@ mod tests {
         let out = p.assess(Path::new("/unused")).unwrap();
         assert_eq!(out.len(), 1);
         assert!(matches!(out[0], AiGuardReason::SandboxDisabled));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_or_an_over_cap_on_file_fails_the_assessment() {
+        use crate::ai_guard::parser::user_file_read_tests::{fifo, within};
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("c.json");
+        fifo(&file);
+        let assess = |file: &Path| {
+            let p = rule_with_when(file.to_str().unwrap(), Vec::new());
+            let parser = RulePackParser::new(p).unwrap();
+            within(move || parser.assess(Path::new("/unused")))
+        };
+        assert!(matches!(assess(&file), Err(AssessError::Io { .. })));
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(&file, " ".repeat(16 * 1024 * 1024 + 1)).unwrap();
+        assert!(matches!(assess(&file), Err(AssessError::Parse { .. })));
     }
 }
