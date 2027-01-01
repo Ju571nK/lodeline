@@ -55,18 +55,21 @@ pub(crate) fn open_without_waiting(
     no_follow: bool,
 ) -> io::Result<(File, Metadata)> {
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // Without O_NONBLOCK, opening a FIFO waits for the other end.
-        let no_follow = if no_follow { libc::O_NOFOLLOW } else { 0 };
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | no_follow);
-    }
+    set_unix_flags(options, no_follow);
     #[cfg(not(unix))]
     let _ = no_follow;
     let file = options.open(path)?;
     let metadata = file.metadata()?;
     require_regular(&metadata)?;
     Ok((file, metadata))
+}
+
+#[cfg(unix)]
+fn set_unix_flags(options: &mut OpenOptions, no_follow: bool) {
+    use std::os::unix::fs::OpenOptionsExt;
+    // Without O_NONBLOCK, opening a FIFO waits for the other end.
+    let no_follow = if no_follow { libc::O_NOFOLLOW } else { 0 };
+    options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | no_follow);
 }
 
 pub(crate) fn require_regular(metadata: &Metadata) -> io::Result<()> {
