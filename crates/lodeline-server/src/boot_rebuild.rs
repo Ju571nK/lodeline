@@ -4,6 +4,7 @@
 
 use crate::fleet_index::HostSummary;
 use crate::fleet_index_update::{apply_event, apply_event_received_between};
+use crate::regular_file;
 use lodeline_core::event::Event;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -68,7 +69,9 @@ pub fn rebuild_from_jsonl(events_out_dir: &Path) -> std::io::Result<HashMap<Stri
         // boot. A reading can then outlive 48h by up to two days until the
         // host's next live reading, and by up to one day after it.
         let times: Vec<(u64, OffsetDateTime)> =
-            std::fs::read_to_string(crate::persist::receive_times_path(&path))
+            regular_file::read(&crate::persist::receive_times_path(&path), None)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
                 .unwrap_or_default()
                 .lines()
                 .filter_map(|l| {
@@ -93,10 +96,14 @@ pub fn rebuild_from_jsonl(events_out_dir: &Path) -> std::io::Result<HashMap<Stri
             ),
             None => (OffsetDateTime::UNIX_EPOCH, boot),
         };
-        let f = match std::fs::File::open(&path) {
-            Ok(f) => f,
+        let mut options = std::fs::OpenOptions::new();
+        let f = match regular_file::open(&path, options.read(true), false) {
+            Ok((f, _)) => f,
             Err(e) => {
-                tracing::warn!(?path, error = ?e, "skip unreadable jsonl");
+                // `regular_file::open` has already logged a refusal.
+                if e.kind() != std::io::ErrorKind::InvalidInput {
+                    tracing::warn!(?path, error = ?e, "skip unreadable jsonl");
+                }
                 continue;
             }
         };

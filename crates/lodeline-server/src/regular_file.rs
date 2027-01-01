@@ -16,6 +16,14 @@ pub(crate) fn read(path: &Path, max: Option<u64>) -> io::Result<Vec<u8>> {
     read_up_to(file, max)
 }
 
+/// [`read`] of the whole file without the refusal warning, for reads that run
+/// per request.
+pub(crate) fn read_quietly(path: &Path) -> io::Result<Vec<u8>> {
+    let mut options = OpenOptions::new();
+    let (file, _) = open_quietly(path, options.read(true), false)?;
+    read_up_to(file, None)
+}
+
 pub(crate) fn read_up_to(mut file: File, max: Option<u64>) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     match max {
@@ -33,18 +41,24 @@ pub(crate) fn open(
     options: &mut OpenOptions,
     no_follow: bool,
 ) -> io::Result<(File, Metadata)> {
-    let checked = match std::fs::metadata(path) {
-        Ok(metadata) => require_regular(&metadata),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    };
-    checked
-        .and_then(|()| open_without_waiting(path, options, no_follow))
-        .inspect_err(|e| {
-            if e.kind() == io::ErrorKind::InvalidInput {
-                tracing::warn!(path = %path.display(), found = %e, "refused to open the file");
-            }
-        })
+    open_quietly(path, options, no_follow).inspect_err(|e| {
+        if e.kind() == io::ErrorKind::InvalidInput {
+            tracing::warn!(path = %path.display(), found = %e, "refused to open the file");
+        }
+    })
+}
+
+fn open_quietly(
+    path: &Path,
+    options: &mut OpenOptions,
+    no_follow: bool,
+) -> io::Result<(File, Metadata)> {
+    match std::fs::metadata(path) {
+        Ok(metadata) => require_regular(&metadata)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    open_without_waiting(path, options, no_follow)
 }
 
 /// Opens without blocking and checks what was opened, because the path can

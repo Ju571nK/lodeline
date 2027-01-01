@@ -7,6 +7,7 @@
 //! after each batch, so a server restart does not re-persist already-seen
 //! events when the sender resends a batch.
 
+use crate::regular_file;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
@@ -135,12 +136,10 @@ pub fn append_events<'e, 'p>(
         return Ok(to_write);
     }
 
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(|source| PersistError::Io {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).write(true).truncate(false);
+    let (mut f, _) =
+        regular_file::open(&path, &mut options, false).map_err(|source| PersistError::Io {
             path: path.clone(),
             source,
         })?;
@@ -219,10 +218,9 @@ fn record_receive_time(jsonl: &Path, end: u64, now: OffsetDateTime) -> std::io::
     let ts = now
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(std::io::Error::other)?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(receive_times_path(jsonl))?;
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    let (mut f, _) = regular_file::open(&receive_times_path(jsonl), &mut options, false)?;
     writeln!(f, "{end} {ts}")
 }
 

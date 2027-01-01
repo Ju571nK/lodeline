@@ -235,24 +235,35 @@ proxy:
 
 Two scopes are used here: `identity` (register, fingerprint, enable, retire, delete-content) and
 `config` (set config, disable). Each token is bound to the management certificate.
-`verifier-new` prints the token once on stdout and the file entry on stderr:
+`verifier-new` prints the token once on stdout and the file entry on stderr.
+Before you run the commands, set `NOT_AFTER` to the time when the tokens must stop
+working. Use a time after today, written like `YYYY-MM-DDTHH:MM:SSZ`:
 
 ```sh
 umask 077
+NOT_AFTER='<end time, RFC 3339 UTC>'
 lodeline-server proxy verifier-new --scope identity --caller-cert mgmt.crt \
-  --key-id op-identity --not-after 2027-06-01T00:00:00Z > mgmt-identity.token 2> identity.entry
+  --key-id op-identity --not-after "$NOT_AFTER" > mgmt-identity.token 2> identity.entry
 lodeline-server proxy verifier-new --scope config --caller-cert mgmt.crt \
-  --key-id op-config --not-after 2027-06-01T00:00:00Z > mgmt-config.token 2> config.entry
+  --key-id op-config --not-after "$NOT_AFTER" > mgmt-config.token 2> config.entry
 chmod 600 mgmt-identity.token mgmt-config.token    # already 0600 under the umask
+[ -s mgmt-identity.token ] && [ -s mgmt-config.token ] || cat identity.entry config.entry
 ```
 
+If a command fails, the last line prints the reason from the `.entry` files.
+
 Each `.entry` file holds two lines of advice and then a JSON object. Build the
-verifier file from the objects, which start at the line `{`:
+verifier file from the objects, which start at the line `{`. If a token file is
+empty, this block installs nothing:
 
 ```sh
-{ printf '{"entries":['; sed -n '/^{/,$p' identity.entry; printf ','; sed -n '/^{/,$p' config.entry; printf ']}\n'; } > management-verifiers.json
-rm identity.entry config.entry
-sudo install -o lodeline -g lodeline -m 0600 management-verifiers.json /etc/lodeline/management-verifiers.json
+if [ -s mgmt-identity.token ] && [ -s mgmt-config.token ]; then
+  { printf '{"entries":['; sed -n '/^{/,$p' identity.entry; printf ','; sed -n '/^{/,$p' config.entry; printf ']}\n'; } > management-verifiers.json
+  rm identity.entry config.entry
+  sudo install -o lodeline -g lodeline -m 0600 management-verifiers.json /etc/lodeline/management-verifiers.json
+else
+  echo 'A token file is empty, so nothing was installed. Fix the error and run the first block again.' >&2
+fi
 ```
 
 The server refuses a verifier file that is readable by others, owned by another
