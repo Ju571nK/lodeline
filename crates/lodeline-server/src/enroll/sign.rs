@@ -337,8 +337,21 @@ fn private_tempdir() -> std::io::Result<tempfile::TempDir> {
     Ok(d)
 }
 
+/// `File::create`, except that on unix a new file is never wider than 0600.
+fn create_0600(p: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(p)
+}
+
 fn write_0600(p: &Path, b: &[u8]) -> Result<(), SignError> {
-    let mut f = std::fs::File::create(p).map_err(SignError::Io)?;
+    let mut f = create_0600(p).map_err(SignError::Io)?;
+    // A umask can take the owner's bits away, and openssl reads the file back.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -807,26 +820,58 @@ mod tests {
         );
     }
 
-    // A umask is process wide. No other test in this binary depends on it.
+    /// Runs `body` in a child process under `umask`, with a folder made before
+    /// it. A umask is process wide, and other tests here create files.
+    #[cfg(unix)]
+    fn under_umask(umask: libc::mode_t, test: &str, body: impl FnOnce(&Path)) {
+        const CHILD: &str = "LODELINE_TEST_UMASK_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let dir = tempfile::tempdir().unwrap();
+            // SAFETY: umask has no preconditions.
+            unsafe { libc::umask(umask) };
+            body(dir.path());
+            return;
+        }
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("enroll::sign::tests::{test}")])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && log.contains("1 passed"), "{log}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_0600_is_owner_only_from_the_open() {
+        use std::os::unix::fs::PermissionsExt;
+        under_umask(0, "create_0600_is_owner_only_from_the_open", |dir| {
+            let file = create_0600(&dir.join("f")).unwrap();
+            let mode = file.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        });
+    }
+
+    // 0o400 takes the owner's read bit, which openssl needs.
     #[cfg(unix)]
     #[test]
     fn write_0600_truncates_and_leaves_the_file_owner_only() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("f");
-        let mode = || std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
-        // SAFETY: umask has no preconditions.
-        let old = unsafe { libc::umask(0) };
-        let first = write_0600(&p, b"a longer first value");
-        let first_mode = first.map(|()| mode());
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let second = write_0600(&p, b"short");
-        // SAFETY: as above.
-        unsafe { libc::umask(old) };
+        under_umask(
+            0o400,
+            "write_0600_truncates_and_leaves_the_file_owner_only",
+            |dir| {
+                let p = dir.join("f");
+                let mode = || std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+                write_0600(&p, b"a longer first value").unwrap();
+                assert_eq!(mode(), 0o600);
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
 
-        assert_eq!(first_mode.unwrap(), 0o600);
-        second.unwrap();
-        assert_eq!(mode(), 0o600);
-        assert_eq!(std::fs::read(&p).unwrap(), b"short");
+                write_0600(&p, b"short").unwrap();
+
+                assert_eq!(mode(), 0o600);
+                assert_eq!(std::fs::read(&p).unwrap(), b"short");
+            },
+        );
     }
 }

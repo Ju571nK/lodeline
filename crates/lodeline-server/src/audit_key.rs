@@ -89,8 +89,7 @@ fn generate_and_persist(path: &Path) -> Option<AuditKey> {
             std::fs::create_dir_all(parent).ok()?;
         }
     }
-    std::fs::write(path, &bytes).ok()?;
-    set_permissions_0600(path);
+    write_key_file(path, &bytes).ok()?;
     Some(AuditKey {
         signing_key: sk,
         pubkey_id: id,
@@ -98,13 +97,35 @@ fn generate_and_persist(path: &Path) -> Option<AuditKey> {
     })
 }
 
+/// Replaces `path` by renaming a finished 0600 file from the same folder onto
+/// it, so the key is never on disk under a wider mode.
 #[cfg(unix)]
-fn set_permissions_0600(path: &Path) {
+fn write_key_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    // A rename would also replace a file this server cannot write, such as a
+    // key that another account owns. Leave such a file in place.
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        std::fs::OpenOptions::new().write(true).open(path)?;
+    }
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    // Opened 0600 or narrower; dropped, and so removed, on any failure below.
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".audit-signing-")
+        .tempfile_in(dir)?;
+    // A umask can take the owner's bits away, and the next boot reads the key.
+    tmp.as_file()
+        .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
 }
+
 #[cfg(not(unix))]
-fn set_permissions_0600(_path: &Path) {}
+fn write_key_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, bytes)
+}
 
 #[cfg(test)]
 mod tests {
