@@ -40,7 +40,9 @@ pub async fn get_fleet_compliance(
         .iter()
         .map(|h| {
             let applied = h.policy_state.last_applied_policy_version;
-            let drift = server_version.map(|s| (s - applied).max(0)).unwrap_or(0);
+            let drift = server_version
+                .map(|s| s.saturating_sub(applied).max(0))
+                .unwrap_or(0);
             ComplianceRow {
                 host_id: h.host_id.clone(),
                 hostname: h.hostname().map(str::to_string),
