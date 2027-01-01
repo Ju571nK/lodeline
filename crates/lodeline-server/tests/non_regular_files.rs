@@ -9,7 +9,7 @@ use lodeline_server::auth::ReadToken;
 use lodeline_server::fleet_index::FleetIndex;
 use lodeline_server::persist::HighWater;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tower::ServiceExt;
@@ -171,6 +171,7 @@ mod unix {
     use lodeline_server::proxy::audit::{AuditEntry, MgmtAudit, AUDIT_FILE};
     use lodeline_server::proxy::verifiers::{AuthOutcome, MgmtAuth};
     use std::os::unix::fs::{symlink, FileTypeExt, PermissionsExt};
+    use std::path::PathBuf;
 
     const FP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
