@@ -11,8 +11,17 @@
 //! does.
 //!
 //! The hook finds a running agent at a default socket path that no home variable
-//! moves. Each spawn of `lodeline-hook` has to set `LODELINE_HOOK_SOCKET`, or
-//! `LODELINE_HOOK_DECIDE_SOCKET` when it passes `--enforce`.
+//! moves. Each spawn of `lodeline-hook` has to call `.env` with `LODELINE_HOOK_SOCKET`,
+//! or with `LODELINE_HOOK_DECIDE_SOCKET` when it passes `--enforce`, before the
+//! first `if` that follows it.
+//!
+//! These two checks read tokens, not the program. They miss:
+//! - two argument lists in one statement, which share one pin
+//! - a pin that an `if`, a `match` or a closure inside the statement leaves out
+//! - a socket that a `match`, a loop or a closure after the spawn may not set
+//! - a pinning fn named like another method, except the `Command` methods
+//! - `run` passed through a variable, a constant or `OsStr::new`
+//! - a binary started without `Command::new` or `CARGO_BIN_EXE_`
 
 use std::path::{Path, PathBuf};
 
@@ -25,7 +34,23 @@ const SPAWN_MARKERS: &[&str] = &[
     "cargo_bin",
     "Command::new(\"lodeline",
 ];
-const USER_LIST_COMMANDS: &[&str] = &["arg(\"run\")", "[\"run\"", "\"doctor\"", "\"paths\""];
+/// A helper with one of these names would excuse the `Command` method of that name.
+const COMMAND_METHODS: &[&str] = &[
+    "new",
+    "arg",
+    "args",
+    "env",
+    "envs",
+    "env_remove",
+    "env_clear",
+    "current_dir",
+    "stdin",
+    "stdout",
+    "stderr",
+    "output",
+    "status",
+    "spawn",
+];
 const HOOK_BIN: &str = "CARGO_BIN_EXE_lodeline-hook";
 const EXEMPT_PREFIX: &str = "// home-isolation: exempt (";
 
@@ -50,49 +75,138 @@ fn leaking(files: &[(PathBuf, String)]) -> Vec<&Path> {
         .collect()
 }
 
-/// The pieces of `src` that end at a `;` or at a line that closes a block, without
-/// comment lines.
-fn statements(src: &str) -> Vec<String> {
-    let mut out = vec![String::new()];
-    for line in src.lines().filter(|l| !l.trim_start().starts_with("//")) {
-        for piece in line.split_inclusive(';') {
-            let current = out.last_mut().unwrap();
-            current.push_str(piece);
-            current.push('\n');
-            if piece.ends_with(';') || piece.trim() == "}" {
-                out.push(String::new());
-            }
-        }
-    }
-    out
+/// A token of Rust source: a string literal, a word, or one punctuation mark.
+struct Token {
+    /// Byte offset in the source.
+    at: usize,
+    /// A string literal of any kind is written as `"content"`.
+    text: String,
 }
 
-/// The fns of `src` whose body names the pin flag. A body ends at the first `}` line
-/// with the indent of its `fn` line, as rustfmt writes it.
-fn pin_helpers(src: &str) -> Vec<&str> {
-    let lines: Vec<&str> = src.lines().collect();
+/// The tokens of `src` without comments and white space.
+fn tokens(src: &str) -> Vec<Token> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = Vec::new();
-    for (start, line) in lines.iter().enumerate() {
-        let Some((_, rest)) = line.split_once("fn ") else {
-            continue;
+    let mut at = 0;
+    while let Some(c) = src[at..].chars().next() {
+        let rest = &src[at..];
+        let hashes = rest
+            .strip_prefix('r')
+            .map(|r| r.len() - r.trim_start_matches('#').len())
+            .filter(|n| rest[1 + n..].starts_with('"'));
+        let (len, text) = if rest.starts_with("//") {
+            (rest.find('\n').unwrap_or(rest.len()), None)
+        } else if rest.starts_with("/*") {
+            (rest.find("*/").map_or(rest.len(), |end| end + 2), None)
+        } else if let Some(n) = hashes {
+            let close = format!("\"{}", "#".repeat(n));
+            let body = &rest[n + 2..];
+            let end = body.find(&close).unwrap_or(body.len());
+            let len = n + 2 + end + close.len();
+            (len.min(rest.len()), Some(format!("\"{}\"", &body[..end])))
+        } else if c == '"' {
+            let mut escaped = false;
+            let end = rest.char_indices().skip(1).find(|&(_, c)| {
+                let closes = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                closes
+            });
+            let len = end.map_or(rest.len(), |(i, _)| i + 1);
+            (len, Some(rest[..len].to_string()))
+        } else if c == '\'' {
+            // A char literal, so that a quote or a bracket in it is not read as one.
+            let mut chars = rest.chars().skip(1);
+            let len = match (chars.next(), chars.next()) {
+                (Some('\\'), _) => rest[3..].find('\'').map_or(1, |i| i + 4),
+                (Some(inner), Some('\'')) => inner.len_utf8() + 2,
+                _ => 1,
+            };
+            (len, Some(rest[..len].to_string()))
+        } else if word(c) {
+            let len = rest.find(|c| !word(c)).unwrap_or(rest.len());
+            (len, Some(rest[..len].to_string()))
+        } else {
+            let text = (!c.is_whitespace()).then(|| c.to_string());
+            (c.len_utf8(), text)
         };
-        let close = format!("{}}}", &line[..line.len() - line.trim_start().len()]);
-        let pins = lines[start..]
-            .iter()
-            .take_while(|l| **l != close)
-            .any(|l| l.contains("--pin-user-home"));
-        if pins {
-            out.extend(rest.split(['(', '<']).next());
-        }
+        out.extend(text.map(|text| Token { at, text }));
+        at += len;
     }
     out
 }
 
-fn calls(statement: &str, name: &str) -> bool {
-    let call = format!("{name}(");
-    statement
-        .match_indices(&call)
-        .any(|(at, _)| !statement[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+fn starts_with(tokens: &[Token], wanted: &[&str]) -> bool {
+    tokens.len() >= wanted.len() && wanted.iter().zip(tokens).all(|(w, t)| t.text == *w)
+}
+
+fn has(tokens: &[Token], wanted: &[&str]) -> bool {
+    (0..tokens.len()).any(|i| starts_with(&tokens[i..], wanted))
+}
+
+/// The white space before `at` on its line, when nothing else is before it.
+fn indent(src: &str, at: usize) -> Option<&str> {
+    let before = &src[src[..at].rfind('\n').map_or(0, |i| i + 1)..at];
+    before.trim().is_empty().then_some(before)
+}
+
+/// The pieces of `tokens` that end at a `;` or at a `}` that begins its line.
+fn statements<'a>(src: &str, tokens: &'a [Token]) -> Vec<&'a [Token]> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, token) in tokens.iter().enumerate() {
+        if token.text == ";" || (token.text == "}" && indent(src, token.at).is_some()) {
+            out.push(&tokens[start..=i]);
+            start = i + 1;
+        }
+    }
+    out.push(&tokens[start..]);
+    out
+}
+
+/// Whether the statement names `run` as an argument, or `doctor` or `paths`.
+fn names_user_list_command(statement: &[Token]) -> bool {
+    let mut open = Vec::new();
+    for (i, token) in statement.iter().enumerate() {
+        match token.text.as_str() {
+            "(" | "[" | "{" => open.push(i),
+            ")" | "]" | "}" => {
+                open.pop();
+            }
+            "\"doctor\"" | "\"paths\"" => return true,
+            // In an array, or the argument of `.arg(`.
+            "\"run\""
+                if open.last().is_some_and(|&o| {
+                    statement[o].text == "[" || (o > 0 && statement[o - 1].text == "arg")
+                }) =>
+            {
+                return true
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The fns of `src` whose body passes the pin flag. A body ends at the first `}` that
+/// begins a line with the indent of its `fn` line, as rustfmt writes it.
+fn pin_helpers<'a>(src: &str, tokens: &'a [Token]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    for (i, pair) in tokens.windows(2).enumerate() {
+        let [keyword, name] = pair else { continue };
+        if keyword.text != "fn" || COMMAND_METHODS.contains(&name.text.as_str()) {
+            continue;
+        }
+        let line = &src[src[..keyword.at].rfind('\n').map_or(0, |n| n + 1)..];
+        let margin = &line[..line.len() - line.trim_start().len()];
+        let pins = tokens[i..]
+            .iter()
+            .take_while(|t| t.text != "}" || indent(src, t.at) != Some(margin))
+            .any(|t| t.text == "\"--pin-user-home\"");
+        if pins {
+            out.push(name.text.as_str());
+        }
+    }
+    out
 }
 
 /// The statements that start a command of the agent that reads the host's user list
@@ -103,13 +217,15 @@ fn unpinned(files: &[(PathBuf, String)]) -> Vec<(&Path, String)> {
         if !src.contains("CARGO_BIN_EXE_lodeline\")") || has_exemption(src) {
             continue;
         }
-        let helpers = pin_helpers(src);
-        for statement in statements(src) {
-            if USER_LIST_COMMANDS.iter().any(|c| statement.contains(c))
-                && !statement.contains("--pin-user-home")
-                && !helpers.iter().any(|h| calls(&statement, h))
+        let tokens = tokens(src);
+        let helpers = pin_helpers(src, &tokens);
+        for statement in statements(src, &tokens) {
+            if names_user_list_command(statement)
+                && !has(statement, &["\"--pin-user-home\""])
+                && !helpers.iter().any(|h| has(statement, &[h, "("]))
             {
-                out.push((path.as_path(), statement.trim().to_string()));
+                let text = src[statement[0].at..].split_inclusive(';').next().unwrap();
+                out.push((path.as_path(), text.to_string()));
             }
         }
     }
@@ -117,30 +233,43 @@ fn unpinned(files: &[(PathBuf, String)]) -> Vec<(&Path, String)> {
 }
 
 /// The line of each spawn of the hook that leaves the socket it uses at its default
-/// path. A spawn runs from its `Command::new` to the next one or to the end of its fn.
+/// path. A spawn runs from its `Command::new` to the first of: the next one, an `if`,
+/// or the end of its fn.
 fn default_socket(files: &[(PathBuf, String)]) -> Vec<(&Path, usize)> {
+    const NEW: &[&str] = &["Command", ":", ":", "new", "("];
     let mut out = Vec::new();
     for (path, src) in files {
         if !src.contains(HOOK_BIN) || has_exemption(src) {
             continue;
         }
-        for (at, marker) in src.match_indices("Command::new(") {
-            let spawn = src[at + marker.len()..]
-                .split("Command::new(")
-                .next()
-                .unwrap();
+        let tokens = tokens(src);
+        for i in 0..tokens.len() {
+            let program = tokens.get(i + NEW.len());
             // A literal program name is not the hook.
-            if spawn.starts_with('"') {
+            if !starts_with(&tokens[i..], NEW) || program.is_some_and(|t| t.text.starts_with('"')) {
                 continue;
             }
-            let spawn = spawn.split("\n}").next().unwrap();
-            let socket = if spawn.contains("\"--enforce\"") {
+            let rest = &tokens[i + NEW.len()..];
+            let end = (0..rest.len())
+                .find(|&j| {
+                    starts_with(&rest[j..], NEW)
+                        || rest[j].text == "if"
+                        || (rest[j].text == "}" && indent(src, rest[j].at) == Some(""))
+                })
+                .unwrap_or(rest.len());
+            let spawn = &rest[..end];
+            let socket = if has(spawn, &["\"--enforce\""]) {
                 "\"LODELINE_HOOK_DECIDE_SOCKET\""
             } else {
                 "\"LODELINE_HOOK_SOCKET\""
             };
-            if !spawn.contains(socket) {
-                out.push((path.as_path(), src[..at].matches('\n').count() + 1));
+            if !has(spawn, &[".", "env", "(", socket, ","])
+                || has(spawn, &[".", "env_remove", "(", socket])
+            {
+                out.push((
+                    path.as_path(),
+                    src[..tokens[i].at].matches('\n').count() + 1,
+                ));
             }
         }
     }
@@ -283,6 +412,12 @@ fn a_file_that_starts_the_agent_without_a_pinned_home_is_flagged() {
             ),
             true,
         ),
+        // A quote inside a raw string or a char literal must not open a string.
+        (
+            format!("{spawn}.env(\"J\", r#\"a \" b\"#).arg(\"doctor\");"),
+            true,
+        ),
+        (format!("{spawn}.arg('\"').arg(\"doctor\");"), true),
     ];
     let wrong = misjudged(&cases, |files| !unpinned(files).is_empty());
     assert!(wrong.is_empty(), "misjudged: {wrong:#?}");
