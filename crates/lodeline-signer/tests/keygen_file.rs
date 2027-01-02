@@ -88,3 +88,64 @@ fn keygen_refuses_a_symlink_to_a_missing_file_and_creates_nothing() {
     assert_refused(&out, &link);
     assert!(!target.exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn keygen_removes_its_key_file_when_the_write_fails() {
+    let dir = tempdir().unwrap();
+    let key = dir.path().join("k.json");
+
+    // The size limit makes the write fail; the ignored signal keeps the
+    // process alive to see the error.
+    let out = Command::new("/bin/sh")
+        .args([
+            "-c",
+            r#"trap '' XFSZ; ulimit -f 0; exec "$0" keygen --id k1 --out "$1""#,
+        ])
+        .arg(env!("CARGO_BIN_EXE_lodeline-sign"))
+        .arg(&key)
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "write {}; the partial file was removed",
+            key.display()
+        )),
+        "stderr: {stderr}"
+    );
+    assert!(!key.exists(), "a partial key file was left");
+}
+
+#[cfg(unix)]
+#[test]
+fn keygen_creates_missing_folders_owner_only_and_keeps_existing_ones() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let existing = dir.path().join("existing");
+    std::fs::create_dir(&existing).unwrap();
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let first = existing.join("a");
+    let second = first.join("b");
+
+    let out = Command::new("/bin/sh")
+        .args(["-c", r#"umask 000; exec "$0" keygen --id k1 --out "$1""#])
+        .arg(env!("CARGO_BIN_EXE_lodeline-sign"))
+        .arg(second.join("k.json"))
+        .output()
+        .unwrap();
+
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(
+        [mode(&existing), mode(&first), mode(&second)].map(|m| format!("{m:o}")),
+        ["755", "700", "700"]
+    );
+}
