@@ -21,7 +21,7 @@ pub async fn get_fleet_compliance(
     let server_version: Option<i64> = regular_file::read_off_runtime(&state.policy_bundle_path)
         .await
         .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|(b, _permit)| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| bundle_meta(&v).policy_version.as_i64());
 
     let mut hosts = state.fleet_index.snapshot_all();

@@ -8,6 +8,9 @@
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::path::Path;
+use std::sync::OnceLock;
+use tokio::runtime::Handle;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 /// The whole file, or its first `max` bytes.
 pub(crate) fn read(path: &Path, max: Option<u64>) -> io::Result<Vec<u8>> {
@@ -24,10 +27,29 @@ pub(crate) fn read_quietly(path: &Path) -> io::Result<Vec<u8>> {
     read_up_to(file, None)
 }
 
-/// [`read`] of the whole file on the blocking pool, for request handlers.
-pub(crate) async fn read_off_runtime(path: &Path) -> io::Result<Vec<u8>> {
+/// [`read`] of the whole file for request handlers, as [`bounded_off_runtime`].
+pub(crate) async fn read_off_runtime(
+    path: &Path,
+) -> io::Result<(Vec<u8>, SemaphorePermit<'static>)> {
     let path = path.to_path_buf();
-    off_runtime(move || read(&path, None)).await
+    bounded_off_runtime(move || read(&path, None)).await
+}
+
+/// [`off_runtime`] for work whose result grows with the files it reads. At most
+/// one such result per runtime worker exists at a time: a request waits here,
+/// off the workers, until a permit is free. Keep the permit until the result is
+/// no longer held. The task holds it while it runs, also when the request is
+/// dropped.
+pub(crate) async fn bounded_off_runtime<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<(T, SemaphorePermit<'static>)> {
+    static PERMITS: OnceLock<Semaphore> = OnceLock::new();
+    let permit = PERMITS
+        .get_or_init(|| Semaphore::new(Handle::current().metrics().num_workers()))
+        .acquire()
+        .await
+        .map_err(io::Error::other)?;
+    off_runtime(move || Ok((work()?, permit))).await
 }
 
 /// Runs file work on the blocking pool. A task that panics or is cancelled is

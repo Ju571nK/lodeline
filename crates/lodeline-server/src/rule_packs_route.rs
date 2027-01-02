@@ -33,8 +33,8 @@ pub async fn get_rule_packs(
         )
             .into_response();
     };
-    let bytes = match regular_file::read_off_runtime(path).await {
-        Ok(b) => b,
+    let (bytes, _permit) = match regular_file::read_off_runtime(path).await {
+        Ok(read) => read,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (
                 StatusCode::NOT_FOUND,
