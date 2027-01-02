@@ -116,8 +116,8 @@ fn unpinned(files: &[(PathBuf, String)]) -> Vec<(&Path, String)> {
     out
 }
 
-/// The line of each spawn of the hook that leaves the socket it uses at its default path. A spawn
-/// runs from its `Command::new` to the next one or to the end of its fn.
+/// The line of each spawn of the hook that leaves the socket it uses at its default
+/// path. A spawn runs from its `Command::new` to the next one or to the end of its fn.
 fn default_socket(files: &[(PathBuf, String)]) -> Vec<(&Path, usize)> {
     let mut out = Vec::new();
     for (path, src) in files {

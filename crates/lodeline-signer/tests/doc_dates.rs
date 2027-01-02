@@ -119,7 +119,7 @@ fn repo_root() -> Option<PathBuf> {
 
 fn repo_root_from(manifest: &Path) -> Option<PathBuf> {
     let root = manifest.join("../..");
-    // cargo writes `.cargo_vcs_info.json` into a packaged crate and never into a checkout.
+    // `cargo package` adds this file to a crate that it packs from a git checkout.
     let packaged = manifest.join(".cargo_vcs_info.json").exists();
     if packaged || !root.join("Cargo.toml").is_file() {
         return None;
