@@ -208,6 +208,15 @@ fn the_event_lookup_route_reads_off_the_runtime() {
     );
 }
 
+/// The server refuses a secret file that others can read (unix).
+#[cfg(unix)]
+fn owner_only(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+#[cfg(not(unix))]
+fn owner_only(_path: &Path) {}
+
 fn write_verifiers(path: &Path, scope: &str, key_ids: &[&str]) {
     let entries: Vec<Value> = key_ids
         .iter()
@@ -226,11 +235,7 @@ fn write_verifiers(path: &Path, scope: &str, key_ids: &[&str]) {
         serde_json::to_vec(&json!({"entries": entries})).unwrap(),
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
+    owner_only(path);
 }
 
 fn ca(name: &str) -> CertifiedIssuer<'static, KeyPair> {
@@ -285,11 +290,7 @@ fn a_changed_mint_verifier_file_is_read_off_the_runtime() {
     let enroll_ca = ca("enroll-ca");
     std::fs::write(file("ca.crt"), enroll_ca.pem()).unwrap();
     std::fs::write(file("ca.key"), enroll_ca.key().serialize_pem()).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(file("ca.key"), std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
+    owner_only(&file("ca.key"));
     std::fs::write(file("hosts.json"), r#"{"hosts":[]}"#).unwrap();
     write_verifiers(&file("mint.json"), "enroll", &["k1"]);
     let mut enroll = EnrollState::load(
