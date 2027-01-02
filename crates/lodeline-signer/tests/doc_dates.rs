@@ -111,13 +111,18 @@ fn problems(files: &[(String, String)], allowed: &[(&str, &str, &str)]) -> Vec<S
     out
 }
 
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+/// `None` outside the repository, such as in a packaged crate, where there are no guides to read.
+fn repo_root() -> Option<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    root.join("docs").is_dir().then_some(root)
 }
 
 #[test]
 fn reads_the_guides_the_package_notes_and_the_example_configs() {
-    let files = guide_files(&repo_root());
+    let Some(root) = repo_root() else {
+        return;
+    };
+    let files = guide_files(&root);
     for expected in [
         "README.md",
         "packaging/README.md",
@@ -148,7 +153,9 @@ fn refuses_an_unlisted_date_and_an_unused_allow_entry() {
 
 #[test]
 fn guides_and_example_configs_hold_no_fixed_end_date() {
-    let root = repo_root();
+    let Some(root) = repo_root() else {
+        return;
+    };
     let files: Vec<_> = guide_files(&root)
         .into_iter()
         .map(|file| {
