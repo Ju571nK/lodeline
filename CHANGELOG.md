@@ -10,7 +10,12 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 ### Fixed
 
 - `lodeline-server` now reads the policy bundle, the rule packs, a changed verifier file and the event files for a request on the blocking pool, not on an async runtime worker.
+- When `lodeline-sign keygen` cannot write the key file that it created, it now removes that file and says so, where it left a partial file. If the removal fails, the error names the path to remove by hand.
 - The server install guide now says that the agent's event cleanup can delete unsent events while the sender waits on a refused `host_id`.
+
+### Changed
+
+- On Linux and macOS, `lodeline-sign keygen` now creates missing parent folders of `--out` with mode 0700. It does not change a folder that already exists.
 
 ## [0.28.0] - 2027-01-02
 
