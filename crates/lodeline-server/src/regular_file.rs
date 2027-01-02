@@ -24,6 +24,22 @@ pub(crate) fn read_quietly(path: &Path) -> io::Result<Vec<u8>> {
     read_up_to(file, None)
 }
 
+/// [`read`] of the whole file on the blocking pool, for request handlers.
+pub(crate) async fn read_off_runtime(path: &Path) -> io::Result<Vec<u8>> {
+    let path = path.to_path_buf();
+    off_runtime(move || read(&path, None)).await
+}
+
+/// Runs file work on the blocking pool. A task that panics or is cancelled is
+/// an error like a failed read, and never `NotFound`.
+pub(crate) async fn off_runtime<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|e| Err(io::Error::other(e)))
+}
+
 pub(crate) fn read_up_to(mut file: File, max: Option<u64>) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     match max {
@@ -141,6 +157,13 @@ mod tests {
     fn a_directory_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(refusal(dir.path()), not_regular("a directory"));
+    }
+
+    #[tokio::test]
+    async fn work_that_panics_is_an_error_and_not_a_missing_file() {
+        let result = off_runtime::<()>(|| panic!("boom")).await;
+
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Other);
     }
 
     #[test]

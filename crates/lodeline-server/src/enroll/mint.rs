@@ -28,6 +28,7 @@ use super::EnrollState;
 use crate::app::SharedState;
 use crate::config::EnrollMintConfig;
 use crate::proxy::verifiers::{AuthOutcome, MgmtAuth, Principal, Scope};
+use crate::regular_file::off_runtime;
 use crate::routes::enroll::err;
 use crate::tls_accept::PeerIdentity;
 use anyhow::{bail, Context, Result};
@@ -134,8 +135,19 @@ pub async fn guard(State(st): State<SharedState>, mut req: Request, next: Next) 
     let Some(api) = mint_api(&st) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    api.auth.refresh_if_changed();
+    let owner = st.clone();
+    let refreshed = off_runtime(move || {
+        if let Some(api) = mint_api(&owner) {
+            api.auth.refresh_if_changed();
+        }
+        Ok(())
+    })
+    .await;
     let not_found = |reason| refuse(&st, reason, StatusCode::NOT_FOUND.into_response());
+    if let Err(e) = refreshed {
+        tracing::error!(error = %e, "enroll: mint verifier refresh failed");
+        return not_found("verifier_file_unusable");
+    }
     let peer = req.extensions().get::<Arc<PeerIdentity>>().cloned();
     let Some(peer) = peer.filter(|p| api.auth.is_caller(&p.fingerprint)) else {
         return not_found("not_a_mint_caller_cert");

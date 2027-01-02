@@ -29,7 +29,7 @@ pub async fn get_policy(
             .into_response();
     }
 
-    let bytes = match regular_file::read(&state.policy_bundle_path, None) {
+    let bytes = match regular_file::read_off_runtime(&state.policy_bundle_path).await {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return (StatusCode::NOT_FOUND, Json(json!({"error": "no_policy"}))).into_response();

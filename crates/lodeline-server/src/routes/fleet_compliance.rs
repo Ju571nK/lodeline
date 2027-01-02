@@ -18,7 +18,8 @@ pub async fn get_fleet_compliance(
     let limit = clamp_limit(q.limit);
 
     // server_current_policy_version: peek the policy bundle on disk.
-    let server_version: Option<i64> = regular_file::read(&state.policy_bundle_path, None)
+    let server_version: Option<i64> = regular_file::read_off_runtime(&state.policy_bundle_path)
+        .await
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| bundle_meta(&v).policy_version.as_i64());

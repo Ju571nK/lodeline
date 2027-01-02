@@ -4,6 +4,7 @@
 use super::error_response;
 use crate::app::SharedState;
 use crate::jsonl_scan::{find_by_id, scan, ScanFilters};
+use crate::regular_file::off_runtime;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -70,7 +71,7 @@ pub async fn get_events(
         min_ai_guard_bucket: q.min_ai_guard_bucket.clone(),
         limit,
     };
-    let r = match scan(&state.events_out_dir, &filters) {
+    let r = match off_runtime(move || scan(&state.events_out_dir, &filters)).await {
         Ok(r) => r,
         Err(e) => {
             tracing::error!(error = ?e, "scan failed");
@@ -98,7 +99,7 @@ pub async fn get_event_by_id(
             )
         }
     };
-    match find_by_id(&state.events_out_dir, uid) {
+    match off_runtime(move || find_by_id(&state.events_out_dir, uid)).await {
         Ok(Some(v)) => Json(v).into_response(),
         Ok(None) => error_response(StatusCode::NOT_FOUND, "not_found", "event_id not found"),
         Err(e) => {
