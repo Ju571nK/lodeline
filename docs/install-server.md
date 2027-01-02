@@ -184,7 +184,10 @@ of ASCII letters, digits, `.`, `_` and `-`, not starting with `.`. The server an
 The sender treats that 400 as an unexpected status: it advances its spool only when the
 server accepts a batch, so the events stay in the spool, the sender retries with a backoff
 and writes a `ServerProtocolViolation` record to its dead letter directory on each attempt,
-until the host's `host_id` is changed to a value in that set. The server logs one
+until the host's `host_id` is changed to a value in that set. Once the agent's event files pass
+25 GiB, or the oldest was last written more than 7 days ago, the agent deletes old files, unsent
+ones too, until at most 10 GiB is left and none was last written more than 72 hours ago. It keeps
+the file it is writing. The server logs one
 `WARN` line, "events: host_id is not one plain path component; rejecting", with the
 `host_id` length (`host_id_len`) and the sender's certificate fingerprint and common name
 (`peer_fingerprint`, `peer_cn`). It does not log the value, so search the server log for
