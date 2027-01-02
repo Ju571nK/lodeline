@@ -55,13 +55,21 @@ quarantine.
 
 Pure-Rust packagers, so this runs on macOS or Linux:
 
+The first command is a one-time setup. The others build these packages:
+
+- `packaging/build.sh` builds all 5 packages in both formats.
+- `packaging/build.sh sender` builds only `lodeline-sender`, in both formats.
+- `packaging/build.sh signer rpm` builds only the `lodeline-signer` `.rpm`.
+- `packaging/build.sh proxy` builds only `lodeline-proxy`, in both formats.
+- `packaging/build.sh deb` builds all 5 packages as `.deb` only.
+
 ```sh
-cargo install cargo-deb cargo-generate-rpm     # one-time
-packaging/build.sh                              # build all 5 packages, both formats
-packaging/build.sh sender                       # only lodeline-sender, both formats
-packaging/build.sh signer rpm                   # only lodeline-signer .rpm
-packaging/build.sh proxy                        # only lodeline-proxy, both formats
-packaging/build.sh deb                          # all 5 packages, .deb only
+cargo install cargo-deb cargo-generate-rpm
+packaging/build.sh
+packaging/build.sh sender
+packaging/build.sh signer rpm
+packaging/build.sh proxy
+packaging/build.sh deb
 ```
 
 Args (any order, both optional):
@@ -89,19 +97,24 @@ The filenames embed the version and host arch — adjust to match what
 `packaging/build.sh` printed (e.g. `lodeline-sender-0.1.0-1.x86_64.rpm`,
 `lodeline-sender_0.1.0-1_amd64.deb`):
 
-```sh
-# RHEL / Rocky / Fedora
-sudo dnf install ./target/generate-rpm/lodeline-sender-*.rpm
+On RHEL, Rocky, or Fedora:
 
-# Debian / Ubuntu
+```sh
+sudo dnf install ./target/generate-rpm/lodeline-sender-*.rpm
+```
+
+On Debian or Ubuntu:
+
+```sh
 sudo apt install ./target/debian/lodeline-sender_*.deb
 ```
 
 Then for any of the three daemons, drop a config in place and start it. Agent first (defaults work without a config), then sender / server which need TLS materials:
 
+For the agent, the example policy is optional, and the defaults apply when the file is absent:
+
 ```sh
-# agent
-sudo cp /etc/lodeline/policy.yaml.example /etc/lodeline/policy.yaml   # optional — defaults apply if absent
+sudo cp /etc/lodeline/policy.yaml.example /etc/lodeline/policy.yaml
 sudo systemctl enable --now lodeline
 journalctl -u lodeline -f
 ```
@@ -120,26 +133,31 @@ and no `--policy` still applies into `/var/lib/lodeline/applied/`, away from tha
 database. A host that an older agent applied into keeps loading that file from
 `/etc/lodeline` until the next apply.
 
+For the sender:
+
 ```sh
-# sender
 sudo cp /etc/lodeline/sender.yaml.example /etc/lodeline/sender.yaml
 sudo $EDITOR /etc/lodeline/sender.yaml
 sudo systemctl enable --now lodeline-sender
 journalctl -u lodeline-sender -f
+```
 
-# server
+For the server:
+
+```sh
 sudo cp /etc/lodeline/server.yaml.example /etc/lodeline/server.yaml
 sudo $EDITOR /etc/lodeline/server.yaml
 sudo systemctl enable --now lodeline-server
 journalctl -u lodeline-server -f
 ```
 
+In the block below, the keypair goes wherever you want. The signer package doesn't create `/etc/lodeline/`.
+
 `lodeline-signer` is a one-shot operator CLI, with no service to
 start. The `--valid-until` value below is a year from now and needs `jq` 1.6 or
 later:
 
 ```sh
-# Keypair goes wherever you want — the signer package doesn't create /etc/lodeline/.
 lodeline-sign keygen --id ops-2026 --out ./signing-key.json
 lodeline-sign sign \
     --in policy.yaml --key ./signing-key.json \
@@ -155,9 +173,11 @@ not replace an existing file.
 
 ## Uninstalling
 
+On Debian and Ubuntu, use `sudo apt remove` with the same package names.
+
 ```sh
-sudo dnf remove lodeline-sender         # or: sudo apt remove lodeline-sender
-sudo dnf remove lodeline-server         # etc.
+sudo dnf remove lodeline-sender
+sudo dnf remove lodeline-server
 sudo dnf remove lodeline-signer
 sudo dnf remove lodeline
 ```

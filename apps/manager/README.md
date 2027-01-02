@@ -23,9 +23,21 @@ on Windows) for the same targets as the agent: `x86_64-unknown-linux-musl`,
 Download the archive and `SHA256SUMS` from the [releases
 page](https://github.com/Ju571nK/lodeline/releases), then check both before you run the binary:
 
+On Linux:
+
 ```sh
-sha256sum --ignore-missing -c SHA256SUMS            # Linux
-shasum -a 256 --ignore-missing -c SHA256SUMS        # macOS
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+On macOS:
+
+```sh
+shasum -a 256 --ignore-missing -c SHA256SUMS
+```
+
+Then check the attestation, unpack the archive, and run the binary:
+
+```sh
 gh attestation verify lodeline-manager-<version>-<target>.tar.gz --repo Ju571nK/lodeline
 tar -xzf lodeline-manager-<version>-<target>.tar.gz
 lodeline-manager-<version>-<target>/lodeline-manager --version
@@ -54,12 +66,14 @@ proxy](#behind-a-reverse-proxy).
 
 ## Build from source
 
+`npm run build` writes `web/dist`.
+
 Build the SPA first, then the binary:
 
 ```sh
 cd apps/manager/web
 npm ci
-npm run build        # writes web/dist
+npm run build
 
 cd ..
 LODELINE_MANAGER_REQUIRE_DIST=1 cargo build --release
@@ -398,22 +412,26 @@ every such difference.
 
 ## Test
 
+The `cargo +1.88` line checks the MSRV. In `web`, `npm run lint` runs Biome and `npm test` runs Vitest.
+
 ```sh
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-cargo +1.88 check --all-targets --locked   # MSRV
+cargo +1.88 check --all-targets --locked
 
 cd web
-npm run lint          # Biome
-npm test -- --run     # Vitest
+npm run lint
+npm test -- --run
 ```
+
+You need to run the `playwright install` line below once.
 
 The browser and HTTP suites run against a release binary built as in [Build from source](#build-from-source):
 
 ```sh
 cd web
-npx playwright install chromium   # once
+npx playwright install chromium
 MANAGER_BIN=/path/to/lodeline-manager npm run e2e
 MANAGER_BIN=/path/to/lodeline-manager npm run parity
 ```

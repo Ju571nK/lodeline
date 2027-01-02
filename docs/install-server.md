@@ -60,11 +60,15 @@ Download the package for your distro from the
 [latest release](https://github.com/Ju571nK/lodeline/releases/latest). These are
 **static** builds, so they run on any glibc — including RHEL/Rocky 9:
 
-```sh
-# RHEL / Rocky / Fedora
-sudo dnf install ./lodeline-server-*.x86_64.rpm
+On RHEL, Rocky, or Fedora:
 
-# Debian / Ubuntu
+```sh
+sudo dnf install ./lodeline-server-*.x86_64.rpm
+```
+
+On Debian or Ubuntu:
+
+```sh
 sudo apt install ./lodeline-server_*_amd64.deb
 ```
 
@@ -95,8 +99,10 @@ systemd unit and config by hand (sections 4–6).
 
 ### Option C — build from source
 
+The build writes `target/release/lodeline-server`:
+
 ```sh
-cargo build --release --locked -p lodeline-server   # → target/release/lodeline-server
+cargo build --release --locked -p lodeline-server
 ```
 
 > Build with `--locked`. Without the lockfile, cargo resolves a newer `notify-types` that needs Rust 1.91, and the build fails on Rust 1.88.
@@ -121,16 +127,20 @@ is the **`subjectAltName`**.
 Run the `openssl` commands in this section and in §3.1 as root (`sudo -i`),
 because `/etc/lodeline` belongs to root. `sudo` inside a root shell does no harm.
 
-```sh
-cd /etc/lodeline   # or wherever you keep PKI material
+Run the block in `/etc/lodeline` or wherever you keep PKI material. It makes three things in this order:
 
-# 1. CA
+1. The CA.
+2. The server cert. The SAN MUST contain the exact host or IP that agents dial.
+3. A client cert per host. Repeat this part for each agent host. The CN must be the host's host id (see below). With mutual TLS on, the server refuses events whose `host_id` is neither the CN nor a SAN DNS name of the certificate.
+
+```sh
+cd /etc/lodeline
+
 openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
   -keyout ca.key -out ca.crt -subj "/CN=lodeline-ca" \
   -addext "basicConstraints=critical,CA:TRUE" \
   -addext "keyUsage=critical,keyCertSign,cRLSign"
 
-# 2. Server cert — SAN MUST contain the exact host/IP agents dial.
 cat > server.ext <<'EOF'
 basicConstraints = CA:FALSE
 keyUsage = critical, digitalSignature, keyEncipherment
@@ -144,9 +154,6 @@ openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr \
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
   -days 825 -extfile server.ext -out server.crt
 
-# 3. Per-host client cert (repeat per agent host). The CN must be the host's
-#    host id (see below); with mutual TLS on, the server refuses events whose
-#    host_id is neither the CN nor a SAN DNS name of the certificate.
 HOST_ID=<host_id>
 cat > client.ext <<'EOF'
 basicConstraints = CA:FALSE
@@ -233,6 +240,8 @@ sudo install -o lodeline -g lodeline -m600 int.key /etc/lodeline/enroll-int.key
 sudo install -m644 int.crt /etc/lodeline/enroll-int.crt
 ```
 
+In the `mv` command below, `/media/offline-usb/ca.key` stands for your offline mount.
+
 The commands above ran in `/etc/lodeline`, so `ca.key` and the files this step
 made are still there. Move `ca.key` off the server, for example onto removable
 storage you keep offline (do it after you have made every certificate that needs
@@ -241,7 +250,7 @@ the request `int.csr`, the copy `int.crt` and the serial file `ca.srl` (the
 cleanup at the end of §3 ran before this step made them):
 
 ```sh
-sudo mv /etc/lodeline/ca.key /media/offline-usb/ca.key   # your offline mount
+sudo mv /etc/lodeline/ca.key /media/offline-usb/ca.key
 sudo rm /etc/lodeline/int.key /etc/lodeline/int.csr /etc/lodeline/int.crt /etc/lodeline/ca.srl
 ```
 
@@ -258,6 +267,8 @@ enroll_cert_days: 30                                # lifetime of each issued ce
 host_allowlist_path: "/var/lib/lodeline-server/host-allowlist.json"   # REQUIRED (restrictive set)
 ```
 
+The `restorecon` line below is for SELinux hosts (Rocky and RHEL) only.
+
 The server rewrites the allowlist each time a host enrolls. It writes a new file
 and renames it over the old one, so the file ends up mode 0600 and owned by the
 service account `lodeline`, whatever it was before. The path must sit
@@ -270,7 +281,7 @@ file exists. Create it before you start the server:
 ```sh
 sudo install -d -o lodeline -g lodeline -m 0750 /var/lib/lodeline-server
 echo '{"hosts":[]}' | sudo -u lodeline tee /var/lib/lodeline-server/host-allowlist.json
-sudo restorecon -R /var/lib/lodeline-server   # SELinux hosts (Rocky/RHEL) only
+sudo restorecon -R /var/lib/lodeline-server
 ```
 
 Without the `restorecon`, SELinux keeps the generic `var_lib_t` label on the new
@@ -297,9 +308,9 @@ stored). Run it as the service account:
 
 ```sh
 sudo -u lodeline lodeline-server enroll-token --config /etc/lodeline/server.yaml --host-id <agent-host_id> --ttl 1h
-#  → enrollment token: <opaque> (give this to the PMS for that host)
-#  To issue it before the agent has run, set the host's id with `lodeline init-host-id` (§9).
 ```
+
+The command prints `enrollment token: <opaque>`. Give the token to the PMS for that host. To issue the token before the agent has run, set the host's id with `lodeline init-host-id` (§9).
 
 The subcommand is one way to make a token. The other is the HTTP mint of §3.6,
 for a caller that cannot get a shell on this host; both make a token that redeems
@@ -320,8 +331,12 @@ file that exists:
 
 ```sh
 sudo lodeline-sender csr --host-id <host_id> --key-out /var/lib/lodeline-sender/client.key --csr-out host.csr
-# Alternative where openssl is installed:
-# openssl req -new -newkey rsa:2048 -nodes -keyout host.key -out host.csr -subj "/CN=<host_id>"
+```
+
+Use the next block only if you make the key and the CSR with `openssl` and not with `lodeline-sender csr`. Run it instead of the block above, not after it:
+
+```sh
+openssl req -new -newkey rsa:2048 -nodes -keyout host.key -out host.csr -subj "/CN=<host_id>"
 ```
 
 The key stays on the host. The sender runs as `lodeline` and can write only
@@ -339,7 +354,12 @@ curl --cert pms.crt --key pms.key --cacert ca.crt \
   -X POST https://lodeline.example.com:8443/v1/enroll \
   -H 'content-type: application/json' \
   -d "{\"token\":\"<opaque>\",\"host_id\":\"<host_id>\",\"csr_pem\":\"$(awk '{printf "%s\\n",$0}' host.csr)\"}"
-#  → {"client_cert_pem":"...", "ca_chain_pem":"...", "host_id":"...", "not_after":"...", "serial":"..."}
+```
+
+The answer has this shape:
+
+```text
+{"client_cert_pem":"...", "ca_chain_pem":"...", "host_id":"...", "not_after":"...", "serial":"..."}
 ```
 
 The server signs with a **fixed client-cert profile** (`CA:FALSE`, `clientAuth`,
@@ -413,7 +433,12 @@ token check work:
 curl --cacert ca.crt -X POST https://lodeline.example.com:8444/v1/enroll \
   -H 'content-type: application/json' \
   -d '{"token":"x","host_id":"00000000-0000-4000-8000-000000000000","csr_pem":"x"}'
-#  → {"error":{"code":"enrollment_denied","message":"enrollment denied"}}  (HTTP 403)
+```
+
+The answer is HTTP 403 with this body:
+
+```text
+{"error":{"code":"enrollment_denied","message":"enrollment denied"}}
 ```
 
 **3. Enroll** with the request from §3.1 step 4, sent to the enrollment port
@@ -540,11 +565,13 @@ jq '{pubkeys: [{id: .id, ed25519_pubkey_b64: .ed25519_pubkey_b64,
 Copy `policy-signing-pubkeys.pem` to the server host. It is a JSON file despite the
 name.
 
+On macOS, write the `H=` line below as `H=$(uuidgen | tr 'A-Z' 'a-z')`.
+
 **Make the enrollment file** on the server host, in a directory you can write, from
 the CA that signed the server certificate and that keystore:
 
 ```sh
-H=$(cat /proc/sys/kernel/random/uuid)    # macOS: uuidgen | tr 'A-Z' 'a-z'
+H=$(cat /proc/sys/kernel/random/uuid)
 T=$(sudo -u lodeline lodeline-server enroll-token --config /etc/lodeline/server.yaml --host-id "$H" --ttl 1h)
 (umask 077; jq -n --arg host_id "$H" --arg token "$T" \
    --arg enroll_url https://lodeline.example.com:8444 \
@@ -652,18 +679,24 @@ the host presents is its credential. It is on whenever enrollment is on, and it
 has no setting of its own. `lodeline-sender` calls it by itself on a host that
 `enroll` set up (§3.5); the `curl` below shows the request for a host that does not run the sender.
 
+In the commands below, `client.crt` is the file that `enroll` wrote, which holds the leaf and then the intermediate.
+
 The host makes a CSR for a **new key** (`lodeline-sender csr` writes both) and
 posts it. The host id is the CN of the certificate it presents, so the body has
 no `host_id`:
 
 ```sh
 lodeline-sender csr --host-id <host_id> --key-out client.key.new --csr-out renew.csr
-# client.crt is the file enroll wrote: the leaf, then the intermediate
 curl --cert client.crt --key client.key --cacert ca.crt \
   -X POST https://lodeline.example.com:8443/v1/renew \
   -H 'content-type: application/json' \
   -d "{\"csr_pem\":\"$(awk '{printf "%s\\n",$0}' renew.csr)\"}"
-#  → {"ca_chain_pem":"...", "client_cert_pem":"...", "host_id":"...", "not_after":"...", "serial":"..."}
+```
+
+The answer has this shape:
+
+```text
+{"ca_chain_pem":"...", "client_cert_pem":"...", "host_id":"...", "not_after":"...", "serial":"..."}
 ```
 
 A certificate from an intermediate enrollment CA is presented as the leaf followed
@@ -903,6 +936,8 @@ of these holds, and the message names the cause:
 - a caller certificate in the verifier file is a registered proxy, or is a caller
   of `proxy.management_verifiers`.
 
+The `verifier-new` command below writes the bearer to stdout and the verifier entry to stderr. Keep the bearer, because it is shown once.
+
 **The credential has three parts.** A client certificate from the host client CA
 (the CA in `client_ca_path`), listed by fingerprint in the verifier file; a bearer
 of 256 random bits, of which the file holds only the SHA-256; and the scope
@@ -916,7 +951,6 @@ printf 'basicConstraints = CA:FALSE\nkeyUsage = critical, digitalSignature\nexte
 openssl x509 -req -in console-mint.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
   -days 365 -extfile mint.ext -out console-mint.crt
 
-# The bearer goes to stdout, the verifier entry to stderr. Keep the bearer: it is shown once.
 lodeline-server proxy verifier-new --scope enroll --caller-cert console-mint.crt \
   --not-after "$(jq -rn 'now + 365 * 86400 | floor | todate')" \
   > console-mint.bearer 2> console-mint.entry
@@ -963,7 +997,12 @@ curl --cert console-mint.crt --key console-mint.key --cacert ca.crt \
   -H "Authorization: Bearer $(cat console-mint.bearer)" \
   -H 'content-type: application/json' -H 'x-lodeline-requested-by: alice' \
   -d '{"host_id":"<uuid>"}' https://lodeline.example.com:8443/v1/enroll-tokens
-#  → 201 {"expires_at":"...","host_id":"<uuid>","token":"<opaque>"}   (Cache-Control: no-store)
+```
+
+A success answers like this, with the header `Cache-Control: no-store`:
+
+```text
+201 {"expires_at":"...","host_id":"<uuid>","token":"<opaque>"}
 ```
 
 The token is shown once and the token file keeps only its hash. The header
@@ -1081,12 +1120,14 @@ the batch's `host_id`, the certificate's `peer_cn` and its `peer_fingerprint`.
 
 ## 4. Signed policy bundle
 
+The first command below, `lodeline-sign keygen`, makes an ed25519 keypair.
+
 The server serves a **signed** policy at `/v1/policy`; agents verify the
 signature against their keystore before applying. Produce it with `lodeline-sign`
 on a trusted workstation (never on the server with the live key):
 
 ```sh
-lodeline-sign keygen --id prod-key-1 --out signing-key.json     # ed25519 keypair
+lodeline-sign keygen --id prod-key-1 --out signing-key.json
 lodeline-sign sign \
   --in policy.yaml \
   --key signing-key.json \
@@ -1192,6 +1233,8 @@ client_ca_path: "/etc/lodeline/ca.crt"
 
 ### Read API token
 
+The `restorecon` line below applies only to a host with SELinux.
+
 The fleet/read endpoints (`/v1/meta`, `/v1/fleet/*`, `/v1/events`, …) are gated
 by a bearer token from the **`LODELINE_SERVER_READ_TOKEN`** environment variable.
 If it is unset, those routes return **404** (the data plane and `/v1/healthz`
@@ -1202,11 +1245,16 @@ never sits in a readable file:
 
 ```sh
 sudo install -o root -g root -m 0600 /dev/null /etc/lodeline/server.env
-sudo restorecon -v /etc/lodeline/server.env     # only on a host with SELinux
+sudo restorecon -v /etc/lodeline/server.env
 printf 'LODELINE_SERVER_READ_TOKEN=%s\n' "$(openssl rand -hex 32)" | sudo tee /etc/lodeline/server.env > /dev/null
 sudo systemctl edit lodeline-server
-# [Service]
-# EnvironmentFile=/etc/lodeline/server.env
+```
+
+`systemctl edit` opens an editor. Add these lines:
+
+```ini
+[Service]
+EnvironmentFile=/etc/lodeline/server.env
 ```
 
 `sudo cat /etc/lodeline/server.env` shows the token when you give it to the
@@ -1229,21 +1277,23 @@ Populate the directory from a release (the operator does this once per version):
 
 ```sh
 sudo mkdir -p /var/lib/lodeline-server/artifacts
-# copy the GitHub release assets you intend to serve, e.g.:
-#   lodeline-<ver>-<target>.tar.gz / .zip, lodeline*_<ver>*.deb / .rpm,
-#   SHA256SUMS, build-manifest.json
-# Copy only the agent and server files. The proxy files (`lodeline-proxy-*`, `lodeline-proxy_*`)
-# are not agent artifacts, and the console Downloads page lists every file in this directory.
 ```
+
+Copy the GitHub release assets you intend to serve into that directory. Examples are `lodeline-<ver>-<target>.tar.gz` or `.zip`, `lodeline*_<ver>*.deb` or `.rpm`, `SHA256SUMS`, and `build-manifest.json`. Copy only the agent and server files. The proxy files (`lodeline-proxy-*`, `lodeline-proxy_*`) are not agent artifacts, and the console Downloads page lists every file in this directory.
 
 Two routes, both gated by the **read token** (`LODELINE_SERVER_READ_TOKEN`) like the
 rest of the read API:
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" https://lodeline.example:8443/v1/artifacts
-#   → {"artifacts":["SHA256SUMS","build-manifest.json","lodeline-…-musl.tar.gz", …]}
 curl -H "Authorization: Bearer $TOKEN" \
   https://lodeline.example:8443/v1/artifacts/lodeline-0.6.2-aarch64-unknown-linux-musl.tar.gz -O
+```
+
+The first command answers with the file list, like this:
+
+```text
+{"artifacts":["SHA256SUMS","build-manifest.json","lodeline-…-musl.tar.gz", …]}
 ```
 
 The one-line installer can target the server directly — it verifies the same
@@ -1278,7 +1328,12 @@ enroll from, for example `192.0.2.0/24`:
 ```sh
 sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="192.0.2.0/24" port port="8444" protocol="tcp" accept'
 sudo firewall-cmd --reload
-# Ubuntu: sudo ufw allow from 192.0.2.0/24 to any port 8444 proto tcp
+```
+
+On Ubuntu only, run this block instead of the `firewall-cmd` block above:
+
+```sh
+sudo ufw allow from 192.0.2.0/24 to any port 8444 proto tcp
 ```
 
 `lodeline_server_t` can bind an unreserved port. If `semanage port -l` lists a
@@ -1299,14 +1354,18 @@ sudo restorecon -Rv /your/path`.
 
 ## 7. Run
 
-```sh
-# Package install:
-sudo cp /etc/lodeline/server.yaml.example /etc/lodeline/server.yaml
-sudo $EDITOR /etc/lodeline/server.yaml     # §5 has a complete file for mTLS and enrollment
-sudo systemctl enable --now lodeline-server
-journalctl -u lodeline-server -f          # watch startup; confirm "mTLS" not "plain HTTP"
+For a package install, use these commands. Section 5 has a complete `server.yaml` for mTLS and enrollment. The last command follows the startup log. Confirm that it says "mTLS" and not "plain HTTP".
 
-# Manual (source/install.sh):
+```sh
+sudo cp /etc/lodeline/server.yaml.example /etc/lodeline/server.yaml
+sudo $EDITOR /etc/lodeline/server.yaml
+sudo systemctl enable --now lodeline-server
+journalctl -u lodeline-server -f
+```
+
+For a manual install (from source or `install.sh`):
+
+```sh
 LODELINE_SERVER_READ_TOKEN=<token> lodeline-server serve --config /etc/lodeline/server.yaml
 ```
 
@@ -1331,19 +1390,26 @@ Environment=RUST_LOG=warn
 
 Run these on a machine that holds the host's key and certificate (the host they were shipped to), in the directory that holds them.
 
-```sh
-# mTLS reachability (no token needed for healthz):
-curl --cacert ca.crt --cert client-hostA.crt --key client-hostA.key \
-  https://lodeline.example.com:8443/v1/healthz                       # {"status":"ok"}
+Check that mTLS reaches the server. `healthz` needs no token, and the answer is `{"status":"ok"}`:
 
-# Read API (token required):
+```sh
+curl --cacert ca.crt --cert client-hostA.crt --key client-hostA.key \
+  https://lodeline.example.com:8443/v1/healthz
+```
+
+Call the read API, which needs the token:
+
+```sh
 curl -H "Authorization: Bearer <token>" \
   --cacert ca.crt --cert client-hostA.crt --key client-hostA.key \
   https://lodeline.example.com:8443/v1/fleet/hosts
+```
 
-# Without the bearer token → 401 (proves the gate works):
+Call it again without the bearer token. The answer is 401, which proves that the gate works:
+
+```sh
 curl --cacert ca.crt --cert client-hostA.crt --key client-hostA.key \
-  https://lodeline.example.com:8443/v1/fleet/hosts                   # 401
+  https://lodeline.example.com:8443/v1/fleet/hosts
 ```
 
 Once an agent+sender are pointed here, events land under

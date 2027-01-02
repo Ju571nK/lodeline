@@ -28,12 +28,21 @@ the running binary, so it works even when the client doesn't see your shell PATH
 It emits `lodeline-check` (single host, no server) as the default, with `lodeline-fleet`
 shown as a commented operator add-on:
 
+Name a client to print its config:
+
+- `codex` is for Codex (`$CODEX_HOME/config.toml`, default `~/.codex/config.toml`).
+- `claude` is for Claude Code and Claude Desktop (`mcpServers` JSON).
+- `hermes` is for Hermes Agent (`mcp_servers:` in `config.yaml`).
+- `openclaw` is for OpenClaw (`mcpServers` in `~/.openclaw/openclaw.json`).
+
+With no client name, the command prints all of the above.
+
 ```sh
-lodeline-mcp --print-config codex     # Codex ($CODEX_HOME/config.toml, default ~/.codex/config.toml)
-lodeline-mcp --print-config claude    # Claude Code / Claude Desktop (mcpServers JSON)
-lodeline-mcp --print-config hermes    # Hermes Agent (config.yaml mcp_servers:)
-lodeline-mcp --print-config openclaw  # OpenClaw (~/.openclaw/openclaw.json mcpServers)
-lodeline-mcp --print-config           # all of the above
+lodeline-mcp --print-config codex
+lodeline-mcp --print-config claude
+lodeline-mcp --print-config hermes
+lodeline-mcp --print-config openclaw
+lodeline-mcp --print-config
 ```
 
 The local surface also exposes an `assess` tool that pre-flights a proposed

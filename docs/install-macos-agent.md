@@ -53,8 +53,10 @@ curl --proto '=https' --tlsv1.2 -fsSL \
 
 ### Option B — build from source
 
+The build writes `target/release/lodeline`:
+
 ```sh
-cargo build --release --locked -p lodeline-agent   # → target/release/lodeline
+cargo build --release --locked -p lodeline-agent
 ```
 
 > Build with `--locked`. Without the lockfile, cargo resolves a newer `notify-types` that needs Rust 1.91, and the build fails on Rust 1.88.
@@ -187,8 +189,10 @@ All of these are on by default. The `overrides` entry above names one by its id.
 
 ### Foreground (testing)
 
+Run `lodeline doctor` first. It checks the config and Full Disk Access:
+
 ```sh
-lodeline doctor                 # check config + FDA first
+lodeline doctor
 lodeline --state-db ~/.local/state/lodeline/state.db \
       --events-dir ~/.local/state/lodeline/events run
 ```
@@ -225,13 +229,22 @@ Set the diagnostic log level with `LODELINE_LOG` (e.g. `LODELINE_LOG=debug`).
 
 ## 5. Verify
 
+These commands show the state of this host:
+
+- `lodeline status` shows the components, the agent, and the fleet link. Add `--json` for the data.
+- `lodeline doctor` checks the config and permissions (FDA). It does not start the daemon.
+- `lodeline show config` prints the merged effective policy.
+- `lodeline show paths` prints the policy files in force, then each target's paths. Patterns stay patterns.
+- `lodeline show risk` prints the AI Guard risk score per tool. It queries the running daemon.
+- `lodeline show stats` prints the live heartbeat from the running daemon.
+
 ```sh
-lodeline status              # components, agent, fleet link; add --json for the data
-lodeline doctor              # config + permissions (FDA), does not start the daemon
-lodeline show config         # merged effective policy
-lodeline show paths          # policy files in force, then each target's paths (patterns stay patterns)
-lodeline show risk           # AI Guard risk score per tool (queries the running daemon)
-lodeline show stats          # live heartbeat from the running daemon
+lodeline status
+lodeline doctor
+lodeline show config
+lodeline show paths
+lodeline show risk
+lodeline show stats
 ```
 
 `lodeline show paths` writes a path that starts with `~` once per user, with `~` expanded to that
@@ -261,8 +274,9 @@ certain. A tool with no config is not assessed and never trips the flag. A clean
 `low`, so `--fail-on low` trips on any config. An unknown bucket name is a usage error and exits 2.
 Without the flag, a read error is printed and the exit code stays 0.
 
+As a CI step, this command fails the job when any tool on the runner scores high or critical:
+
 ```sh
-# CI step: fail the job when any tool on the runner scores high or critical
 lodeline scan --fail-on high
 ```
 
@@ -312,9 +326,15 @@ certificate and key files exist, not their ACLs.
 You need it to configure the sender (section 7). The agent generates a UUID on
 first run and persists it in `state.db`. It's printed at startup:
 
+Under launchd, look in the diagnostic log or in Console for a line like this:
+
+```text
+INFO lodeline_agent::runtime: agent host_id resolved host_id=<uuid>
+```
+
+This command finds the line in the log:
+
 ```sh
-# launchd: check the diagnostic log / Console for:
-#   INFO lodeline_agent::runtime: agent host_id resolved host_id=<uuid>
 grep "agent host_id resolved" /var/log/lodeline/agent.err.log
 ```
 
