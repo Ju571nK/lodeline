@@ -32,6 +32,7 @@ use super::registry::{ProxyRecord, ProxyState};
 use super::verifiers::{AuthOutcome, Principal, Scope};
 use super::ProxyContext;
 use crate::auth::{extract_bearer, require_bearer, ReadToken};
+use crate::regular_file::off_runtime;
 use crate::tls_accept::PeerIdentity;
 use axum::body::Body;
 use axum::body::Bytes;
@@ -210,7 +211,17 @@ pub async fn mgmt_guard(
     let (Some(auth), Some(_)) = (ctx.mgmt.as_ref(), ctx.audit.as_ref()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    auth.refresh_if_changed();
+    let owner = ctx.clone();
+    let refreshed = off_runtime(move || {
+        if let Some(auth) = owner.mgmt.as_ref() {
+            auth.refresh_if_changed();
+        }
+        Ok(())
+    });
+    if let Err(e) = refreshed.await {
+        tracing::error!(error = %e, "management verifier refresh failed");
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let has_bearer = req
         .headers()
         .contains_key(axum::http::header::AUTHORIZATION);

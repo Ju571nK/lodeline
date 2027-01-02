@@ -8,8 +8,8 @@ use lodeline_fleet_api::PolicyMeta;
 use serde_json::Value;
 
 pub async fn get_policy_meta(State(state): State<SharedState>) -> impl IntoResponse {
-    let bytes = match regular_file::read(&state.policy_bundle_path, None) {
-        Ok(b) => b,
+    let (bytes, _permit) = match regular_file::read_off_runtime(&state.policy_bundle_path).await {
+        Ok(read) => read,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return error_response(
                 StatusCode::NOT_FOUND,
