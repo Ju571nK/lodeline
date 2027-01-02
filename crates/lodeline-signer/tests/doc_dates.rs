@@ -111,10 +111,44 @@ fn problems(files: &[(String, String)], allowed: &[(&str, &str, &str)]) -> Vec<S
     out
 }
 
-/// `None` outside the repository, such as in a packaged crate, where there are no guides to read.
+/// `None` in a packaged copy of the crate, where there are no guides to read. In the
+/// repository a missing `docs/` fails.
 fn repo_root() -> Option<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    root.join("docs").is_dir().then_some(root)
+    repo_root_from(Path::new(env!("CARGO_MANIFEST_DIR")))
+}
+
+fn repo_root_from(manifest: &Path) -> Option<PathBuf> {
+    let root = manifest.join("../..");
+    // `cargo package` adds this file to a crate that it packs from a git checkout.
+    let packaged = manifest.join(".cargo_vcs_info.json").exists();
+    if packaged || !root.join("Cargo.toml").is_file() {
+        return None;
+    }
+    assert!(
+        root.join("docs").is_dir(),
+        "no docs/ folder at the repository root {}; this check reads the guides there",
+        root.display()
+    );
+    Some(root)
+}
+
+#[test]
+fn skips_only_a_copy_without_the_repository_around_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("crates/signer");
+    fs::create_dir_all(&manifest).unwrap();
+    assert!(repo_root_from(&manifest).is_none(), "no workspace root");
+
+    fs::write(dir.path().join("Cargo.toml"), "").unwrap();
+    let refused = std::panic::catch_unwind(|| repo_root_from(&manifest));
+    assert!(refused.is_err(), "a repository without docs/ passed");
+
+    fs::write(manifest.join(".cargo_vcs_info.json"), "{}").unwrap();
+    assert!(repo_root_from(&manifest).is_none(), "packaged copy");
+
+    fs::remove_file(manifest.join(".cargo_vcs_info.json")).unwrap();
+    fs::create_dir(dir.path().join("docs")).unwrap();
+    assert!(repo_root_from(&manifest).is_some(), "repository");
 }
 
 #[test]

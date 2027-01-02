@@ -13,6 +13,7 @@ fn lodeline(
         .args(args)
         .env("HOME", home)
         .env("USERPROFILE", home)
+        .env("LODELINE_HOOK_SOCKET", home.join("hook.sock"))
         .env("XDG_STATE_HOME", state)
         .output()
         .unwrap()

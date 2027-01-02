@@ -164,8 +164,13 @@ fn watchdog_open_stays_silent() {
 
 #[test]
 fn an_unknown_agent_is_refused_before_any_hook_runs() {
+    let dir = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_lodeline-hook"))
         .args(["bogus", "--enforce", "--on-failure", "closed"])
+        .env(
+            "LODELINE_HOOK_DECIDE_SOCKET",
+            dir.path().join("hook-decide.sock"),
+        )
         .stdin(Stdio::null())
         .output()
         .unwrap();

@@ -3093,7 +3093,16 @@ mod tests {
         let eff = home_targets();
         let users = ListedUsers(vec![listed("alice"), listed("bob")]);
 
-        let unpinned = expanded_for(&eff, "tilde", &users, None);
+        // Unpinned, only the listed users' `~` is safe to expand: `$HOME` and the
+        // variables of the other targets resolve under this process's own home.
+        let mut tilde_only = home_targets();
+        tilde_only.targets.retain(|t| t.id == "tilde");
+        let (every_path, _) = super::expand_targets(&tilde_only, &users, None);
+        assert!(every_path
+            .values()
+            .flatten()
+            .all(|p| p.starts_with("/listed")));
+        let unpinned = expanded_for(&tilde_only, "tilde", &users, None);
         assert_eq!(
             unpinned,
             vec![

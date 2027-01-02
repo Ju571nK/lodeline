@@ -55,6 +55,7 @@ fn run(home: &Path, args: &[&str]) -> std::process::Output {
         .args(args)
         .env("HOME", home)
         .env("USERPROFILE", home)
+        .env("LODELINE_HOOK_SOCKET", home.join("hook.sock"))
         .env_remove("XDG_STATE_HOME")
         .output()
         .unwrap()
