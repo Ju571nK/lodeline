@@ -74,19 +74,23 @@ no unit drop-in.
 
 ## Build + install (Rocky/RHEL 9)
 
+The `selinux-policy-devel` package provides the devel Makefile. In the last command, keep only the services that are installed.
+
 ```sh
-sudo dnf install -y selinux-policy-devel   # provides the devel Makefile
+sudo dnf install -y selinux-policy-devel
 make -f /usr/share/selinux/devel/Makefile lodeline.pp
 sudo semodule -i lodeline.pp
 sudo restorecon -Rv /usr/bin/lodeline* /var/lib/lodeline* /var/log/lodeline* /etc/lodeline
-sudo systemctl restart lodeline lodeline-server lodeline-sender   # whichever are installed
+sudo systemctl restart lodeline lodeline-server lodeline-sender
 ```
 
 Verify confinement + zero denials:
 
+The first command shows the `lodeline_agent_t`, `lodeline_sender_t`, and `lodeline_server_t` domains. The second command prints nothing when there are no denials.
+
 ```sh
-ps -eZ | grep lodeline          # → lodeline_agent_t / lodeline_sender_t / lodeline_server_t
-sudo ausearch -m avc -ts recent | grep lodeline   # → nothing
+ps -eZ | grep lodeline
+sudo ausearch -m avc -ts recent | grep lodeline
 ```
 
 Remove: `sudo semodule -r lodeline`.
