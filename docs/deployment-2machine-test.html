@@ -45,7 +45,7 @@
 <h1>2-머신 테스트 + 배포 네트워크·포트 가이드</h1>
 <p class="meta">
   <b>구성:</b> Mac (agent + sender) ↔ Rocky/RHEL VM (bridged, lodeline-server) · 같은 LAN 서브넷 &nbsp;·&nbsp;
-  <b>날짜:</b> 2026-05-25 &nbsp;·&nbsp; <b>예시 IP:</b> VM = <code>192.168.0.50</code> (본인 값으로 치환)
+  <b>날짜:</b> 2026-05-25 &nbsp;·&nbsp; <b>예시 IP:</b> VM = <code>192.0.2.50</code> (본인 값으로 치환)
 </p>
 
 <div class="toc">
@@ -110,25 +110,22 @@ flowchart LR
 
 <h2 id="pki">3. PKI 한 번 생성 (아무 박스, 예: Mac)</h2>
 <p class="small">아래 openssl 묶음에서 <b>server cert 의 SAN 만 조정</b>.</p>
-<pre><code># CA
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+<p class="small">블록은 CA, 서버 cert, 클라이언트(sender) cert 를 차례로 만든다. 서버 cert 의 SAN 에는 hostname(권장)과 IP 를 넣는다. sender 가 접속할 주소가 SAN 에 있어야 한다. <code>192.0.2.50</code> 은 예시 주소이니 VM 의 IP 로 바꾼다.</p>
+<p class="small">클라이언트 cert 의 CN 은 그 호스트의 host_id 여야 한다. mTLS 가 켜져 있으면 서버는 CN(또는 SAN DNS)이 요청의 host_id 와 다른 events 를 404 로 거절한다. host_id 는 Mac 에서 <code>lodeline show host-id</code> 로 확인하거나, 미리 <code>lodeline init-host-id &lt;uuid&gt;</code> 로 정한다.</p>
+<pre><code>openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
   -keyout ca.key -out ca.crt -subj "/CN=lodeline-test-ca" \
   -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
 
-# 서버 cert — SAN 에 hostname(권장) + IP. sender 가 접속할 주소가 SAN 에 있어야 함.
 cat &gt; server.ext &lt;&lt;'EOF'
 basicConstraints = CA:FALSE
 keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
-subjectAltName = DNS:lodeline-server, IP:192.168.0.50
+subjectAltName = DNS:lodeline-server, IP:192.0.2.50
 EOF
 openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=lodeline-server"
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 \
   -extfile server.ext -out server.crt
 
-# 클라이언트(sender) cert. CN 은 그 호스트의 host_id 여야 한다.
-# mTLS 가 켜져 있으면 서버는 CN(또는 SAN DNS)이 요청의 host_id 와 다른 events 를 404 로 거절한다.
-# host_id 는 Mac 에서 lodeline show host-id 로 확인하거나, 미리 lodeline init-host-id &lt;uuid&gt; 로 정한다.
 HOST_ID=&lt;host_id&gt;
 cat &gt; client.ext &lt;&lt;'EOF'
 basicConstraints = CA:FALSE
@@ -154,13 +151,12 @@ lodeline-sign sign --in policy.yaml --key signing-key.json \
   <p><b>ARM64 주의.</b> Apple Silicon Mac 의 VM 은 aarch64. <b>prebuilt/x86_64 rpm 은 안 됨</b>(cross-arch 패키징 미구현 — open issue #12). VM 에서 <b>소스 빌드</b>가 정답.</p>
 </div>
 <p class="small"><code>cargo build</code> 는 네이티브 aarch64 바이너리 <code>target/release/lodeline-server</code> 를 만든다.</p>
-<pre><code># Rocky aarch64 — 소스 빌드
-sudo dnf install -y gcc git
+<p class="small">마지막 <code>sudo cp</code> 줄은 A 에서 만든 server.crt, server.key, ca.crt, signed-policy.json 을 VM 으로 옮긴 뒤에 실행한다.</p>
+<pre><code>sudo dnf install -y gcc git
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh &amp;&amp; source "$HOME/.cargo/env"
 git clone https://github.com/Ju571nK/lodeline &amp;&amp; cd lodeline
 cargo build --release -p lodeline-server
 sudo mkdir -p /etc/lodeline-server /var/lib/lodeline-server/events
-# A에서 만든 것 전송: server.crt server.key ca.crt signed-policy.json
 sudo cp server.crt server.key ca.crt signed-policy.json /etc/lodeline-server/</code></pre>
 <p><code>/etc/lodeline-server/server.yaml</code>:</p>
 <pre><code>bind: "0.0.0.0:8443"
@@ -169,49 +165,42 @@ policy_bundle_path: "/etc/lodeline-server/signed-policy.json"
 tls_cert_path: "/etc/lodeline-server/server.crt"
 tls_key_path: "/etc/lodeline-server/server.key"
 client_ca_path: "/etc/lodeline-server/ca.crt"     # ← 3개 다 켜야 mTLS ON (안 켜면 PLAIN HTTP 경고)</code></pre>
-<p class="small">마지막 <code>ip addr</code> 명령은 VM 의 LAN IP 를 확인한다 (bridged 면 LAN 대역).</p>
-<pre><code># 방화벽 (Rocky/firewalld)
-sudo firewall-cmd --add-port=8443/tcp --permanent &amp;&amp; sudo firewall-cmd --reload
-# SELinux enforcing 면: 8443 은 보통 http_port_t 에 포함. 커스텀 포트 쓰면:
-#   sudo semanage port -a -t http_port_t -p tcp &lt;port&gt;
-# 실행
+<p class="small">블록은 firewalld 에서 8443 을 열고 서버를 실행한다. SELinux enforcing 면 8443 은 보통 http_port_t 에 포함된다. 커스텀 포트를 쓰면 <code>sudo semanage port -a -t http_port_t -p tcp &lt;port&gt;</code> 를 실행한다. 마지막 <code>ip -4 addr</code> 명령은 VM 의 LAN IP 를 확인한다 (bridged 면 LAN 대역).</p>
+<pre><code>sudo firewall-cmd --add-port=8443/tcp --permanent &amp;&amp; sudo firewall-cmd --reload
 ./target/release/lodeline-server serve --config /etc/lodeline-server/server.yaml
-ip addr | grep 192.168</code></pre>
+ip -4 addr</code></pre>
 
 <h2 id="mac">5. Mac — agent + sender</h2>
-<p class="small">첫 줄은 hostname SAN 매핑이다.</p>
-<pre><code>echo "192.168.0.50  lodeline-server" | sudo tee -a /etc/hosts
+<p class="small">첫 줄은 hostname SAN 매핑이며, <code>192.0.2.50</code> 은 VM 의 IP 로 바꾼다. 빌드는 Apple Silicon 네이티브(aarch64-apple-darwin)이다. 블록을 실행한 뒤 A 에서 ca.crt, client.crt, client.key, policy-signing-pubkeys.pem, policy.yaml 을 가져온다.</p>
+<pre><code>echo "192.0.2.50  lodeline-server" | sudo tee -a /etc/hosts
 mkdir -p ~/lodeline-test/{events,state,run}
-# 소스 빌드 (Apple Silicon = aarch64-apple-darwin 네이티브)
-cargo build --release -p lodeline-agent -p lodeline-sender
-# A에서: ca.crt client.crt client.key policy-signing-pubkeys.pem policy.yaml 가져오기</code></pre>
+cargo build --release -p lodeline-agent -p lodeline-sender</code></pre>
 <p><code>~/lodeline-test/sender.yaml</code>:</p>
+<p class="small"><code>/Users/you</code> 는 본인 홈 디렉터리로 바꾼다.</p>
 <pre><code>server_base_url: "https://lodeline-server:8443"
-client_cert_path: "/Users/ju571nk3n/lodeline-test/client.crt"
-client_key_path:  "/Users/ju571nk3n/lodeline-test/client.key"
-server_ca_path:   "/Users/ju571nk3n/lodeline-test/ca.crt"
-events_dir:       "/Users/ju571nk3n/lodeline-test/events"
-offset_path:      "/Users/ju571nk3n/lodeline-test/state/sender-offset.json"
-agent_control:    "/Users/ju571nk3n/lodeline-test/run/control.sock"
-dead_letter_dir:  "/Users/ju571nk3n/lodeline-test/events/dead-letter"
+client_cert_path: "/Users/you/lodeline-test/client.crt"
+client_key_path:  "/Users/you/lodeline-test/client.key"
+server_ca_path:   "/Users/you/lodeline-test/ca.crt"
+events_dir:       "/Users/you/lodeline-test/events"
+offset_path:      "/Users/you/lodeline-test/state/sender-offset.json"
+agent_control:    "/Users/you/lodeline-test/run/control.sock"
+dead_letter_dir:  "/Users/you/lodeline-test/events/dead-letter"
 policy_poll_interval: 10</code></pre>
-<pre><code># 터미널 1 — agent (events-dir / control 경로를 sender.yaml 과 일치)
-./target/release/lodeline run --policy ~/lodeline-test/policy.yaml \
-  --events-dir ~/lodeline-test/events --state-db ~/lodeline-test/state/state.db
-# 터미널 2 — sender
-./target/release/lodeline-sender --config ~/lodeline-test/sender.yaml start</code></pre>
+<p class="small">터미널 1 에서 agent 를 실행한다. events-dir 와 control 경로는 sender.yaml 과 일치해야 한다.</p>
+<pre><code>./target/release/lodeline run --policy ~/lodeline-test/policy.yaml \
+  --events-dir ~/lodeline-test/events --state-db ~/lodeline-test/state/state.db</code></pre>
+<p class="small">터미널 2 에서 sender 를 실행한다.</p>
+<pre><code>./target/release/lodeline-sender --config ~/lodeline-test/sender.yaml start</code></pre>
 <div class="callout warn">
   <p><b>경로 정합이 핵심.</b> sender 의 <code>events_dir</code>/<code>agent_control</code> 는 Mac agent 의 <b>실제</b> events·control 경로와 같아야 함. agent 의 control socket override 플래그가 없으면 <code>lodeline show config</code> 로 실제 경로를 확인하고 sender.yaml 을 맞추세요.</p>
 </div>
 
 <h2 id="verify">6. 검증</h2>
-<p class="small"><code>touch</code> 의 대상은 <code>policy.yaml</code> 의 targets 경로여도 된다.</p>
-<pre><code># Mac → VM mTLS 도달 (인증 없는 healthz, 단 클라이언트 cert 는 필요)
-curl --cacert ca.crt --cert client.crt --key client.key https://lodeline-server:8443/v1/healthz
-# Mac 의 watch 대상 한번 건드리기 (예시)
-touch ~/.claude/settings.json
-# VM: host_id 별 JSONL 이 생기는지
-ls -R /var/lib/lodeline-server/events</code></pre>
+<p class="small">Mac 에서 실행한다. <code>curl</code> 은 VM 까지 mTLS 도달을 확인한다. healthz 는 인증이 없지만 클라이언트 cert 는 필요하다. <code>touch</code> 는 watch 대상을 한 번 건드리는 예시이며, 대상은 <code>policy.yaml</code> 의 targets 경로여도 된다.</p>
+<pre><code>curl --cacert ca.crt --cert client.crt --key client.key https://lodeline-server:8443/v1/healthz
+touch ~/.claude/settings.json</code></pre>
+<p class="small">VM 에서 host_id 별 JSONL 이 생기는지 확인한다.</p>
+<pre><code>ls -R /var/lib/lodeline-server/events</code></pre>
 <p class="small"><code>/v1/meta</code>·fleet 등 read API 는 bearer 토큰이 설정돼 있어야 200 (없으면 404). reachability 확인은 <code>/v1/healthz</code> 로.</p>
 
 <h2 id="prod">7. 실무 배포 노트</h2>
@@ -230,7 +219,7 @@ ls -R /var/lib/lodeline-server/events</code></pre>
 <h2 id="fail">8. 흔한 실패 3 + α</h2>
 <ol>
   <li><b>VM 이 NAT (bridged 아님)</b> → Mac 에서 <code>curl</code> timeout. bridged 로 VM 이 LAN IP 받게.</li>
-  <li><b>server cert SAN 에 접속 주소 없음</b> → TLS handshake 실패. SAN 에 <code>DNS:lodeline-server</code>(+/etc/hosts) 또는 <code>IP:192.168.0.50</code>.</li>
+  <li><b>server cert SAN 에 접속 주소 없음</b> → TLS handshake 실패. SAN 에 <code>DNS:lodeline-server</code>(+/etc/hosts) 또는 <code>IP:192.0.2.50</code>.</li>
   <li><b>agent 실제 events/control 경로 ≠ sender.yaml</b> → sender 가 spool 못 읽음/apply_policy 못 보냄. 양쪽 경로 명시·일치.</li>
   <li>방화벽 8443 미개방 / 서버가 <code>127.0.0.1</code> 바인드 → 외부 도달 불가. <code>0.0.0.0:8443</code> + firewalld 허용.</li>
   <li>server.yaml 의 TLS 3필드 중 일부만 설정 → mTLS OFF(PLAIN HTTP 경고). 셋 다 켜야 mTLS.</li>
@@ -238,7 +227,7 @@ ls -R /var/lib/lodeline-server/events</code></pre>
 </ol>
 
 <hr>
-<p class="small">이 문서는 테스트/배포 레퍼런스 (repo 미커밋, 본인 환경값 포함). 차트는 mermaid (CDN 렌더) — 오프라인이면 차트 소스가 텍스트로 보이고, GitHub/IDE preview 에서는 렌더됨. 일반화해서 정식 배포 doc 로 넣고 싶으면 IP/경로를 placeholder 로 바꿔 커밋하면 됩니다.</p>
+<p class="small">이 문서는 테스트/배포 레퍼런스다. 경로의 <code>you</code> 와 주소 <code>192.0.2.50</code> 은 예시이니 본인 값으로 바꾼다. 차트는 mermaid (CDN 렌더). 오프라인이면 차트 소스가 텍스트로 보이고, GitHub/IDE preview 에서는 렌더된다.</p>
 
 </div>
 <script type="module">
