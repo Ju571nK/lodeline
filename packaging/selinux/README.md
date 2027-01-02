@@ -84,9 +84,7 @@ sudo restorecon -Rv /usr/bin/lodeline* /var/lib/lodeline* /var/log/lodeline* /et
 sudo systemctl restart lodeline lodeline-server lodeline-sender
 ```
 
-Of the two commands below, the first shows the `lodeline_agent_t`, `lodeline_sender_t`, and `lodeline_server_t` domains. The second prints nothing when there are no denials.
-
-Verify confinement + zero denials:
+Verify confinement + zero denials. Of the two commands below, the first shows the `lodeline_agent_t`, `lodeline_sender_t`, and `lodeline_server_t` domains. The second prints nothing when there are no denials.
 
 ```sh
 ps -eZ | grep lodeline
