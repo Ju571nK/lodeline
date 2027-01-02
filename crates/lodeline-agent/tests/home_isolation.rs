@@ -140,7 +140,7 @@ fn default_socket(files: &[(PathBuf, String)]) -> Vec<(&Path, usize)> {
                 "\"LODELINE_HOOK_SOCKET\""
             };
             if !spawn.contains(socket) {
-                out.push((path.as_path(), src[..at].lines().count() + 1));
+                out.push((path.as_path(), src[..at].matches('\n').count() + 1));
             }
         }
     }
@@ -295,4 +295,10 @@ fn a_hook_spawn_on_a_default_socket_is_flagged() {
         let files = [(PathBuf::from("t.rs"), src.clone())];
         assert_eq!(!default_socket(&files).is_empty(), flagged, "source: {src}");
     }
+
+    let files = [(
+        PathBuf::from("t.rs"),
+        format!("fn t() {{\n    {spawn};\n}}"),
+    )];
+    assert_eq!(default_socket(&files), [(Path::new("t.rs"), 2)]);
 }
