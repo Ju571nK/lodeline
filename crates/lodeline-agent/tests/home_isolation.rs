@@ -147,6 +147,15 @@ fn default_socket(files: &[(PathBuf, String)]) -> Vec<(&Path, usize)> {
     out
 }
 
+/// The case sources that `flags` judges differently from the expected answer.
+fn misjudged(cases: &[(String, bool)], flags: impl Fn(&[(PathBuf, String)]) -> bool) -> Vec<&str> {
+    cases
+        .iter()
+        .filter(|(src, flagged)| flags(&[(PathBuf::from("t.rs"), src.clone())]) != *flagged)
+        .map(|(src, _)| src.as_str())
+        .collect()
+}
+
 /// The sources under `tests/`, except this file.
 fn test_sources() -> Vec<(PathBuf, String)> {
     let this = Path::new(file!()).file_name().unwrap().to_owned();
@@ -247,11 +256,36 @@ fn a_file_that_starts_the_agent_without_a_pinned_home_is_flagged() {
             ),
             true,
         ),
+        (
+            format!("{spawn}.args([\n    \"run\",\n    \"--poll\",\n]);"),
+            true,
+        ),
+        (format!("{spawn}.args([\"--policy\", p, \"run\"]);"), true),
+        (format!("{spawn}.arg(\n    \"run\",\n);"), true),
+        (format!("{spawn}.arg(r\"run\");"), true),
+        (format!("{spawn}.args([h.join(\"run\")]);"), false),
+        (
+            format!("{spawn}.arg(\"doctor\") // \"--pin-user-home\"\n;"),
+            true,
+        ),
+        (
+            format!("{spawn}.arg(\"doctor\") /* \"--pin-user-home\" */;"),
+            true,
+        ),
+        (
+            format!("{spawn}.env(\"U\", \"http://h\").args([\"doctor\", \"--pin-user-home\", h]);"),
+            false,
+        ),
+        (
+            format!(
+                "fn output() {{\n    x(\"--pin-user-home\");\n}}\n\
+                 fn t() {{\n    {spawn}.arg(\"doctor\").output();\n}}"
+            ),
+            true,
+        ),
     ];
-    for (src, flagged) in cases {
-        let files = [(PathBuf::from("t.rs"), src.clone())];
-        assert_eq!(!unpinned(&files).is_empty(), flagged, "source: {src}");
-    }
+    let wrong = misjudged(&cases, |files| !unpinned(files).is_empty());
+    assert!(wrong.is_empty(), "misjudged: {wrong:#?}");
 }
 
 #[test]
@@ -290,11 +324,27 @@ fn a_hook_spawn_on_a_default_socket_is_flagged() {
             format!("// home-isolation: exempt (prints its version)\n{spawn}"),
             false,
         ),
+        (
+            format!("let mut c = {spawn};\nif let Some(s) = stub {{\n    c{observe};\n}}"),
+            true,
+        ),
+        (
+            format!("{spawn}.env_remove(\"LODELINE_HOOK_SOCKET\");"),
+            true,
+        ),
+        (
+            format!("{spawn}{observe}.env_remove(\"LODELINE_HOOK_SOCKET\");"),
+            true,
+        ),
+        (format!("{spawn} // {observe}\n;"), true),
+        (format!("{spawn}.arg(\"LODELINE_HOOK_SOCKET\");"), true),
+        (
+            format!("{spawn}.env(\n    \"LODELINE_HOOK_SOCKET\",\n    s,\n);"),
+            false,
+        ),
     ];
-    for (src, flagged) in cases {
-        let files = [(PathBuf::from("t.rs"), src.clone())];
-        assert_eq!(!default_socket(&files).is_empty(), flagged, "source: {src}");
-    }
+    let wrong = misjudged(&cases, |files| !default_socket(files).is_empty());
+    assert!(wrong.is_empty(), "misjudged: {wrong:#?}");
 
     let files = [(
         PathBuf::from("t.rs"),
