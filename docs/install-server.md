@@ -240,14 +240,14 @@ sudo install -o lodeline -g lodeline -m600 int.key /etc/lodeline/enroll-int.key
 sudo install -m644 int.crt /etc/lodeline/enroll-int.crt
 ```
 
+In the `mv` command below, `/media/offline-usb/ca.key` stands for your offline mount.
+
 The commands above ran in `/etc/lodeline`, so `ca.key` and the files this step
 made are still there. Move `ca.key` off the server, for example onto removable
 storage you keep offline (do it after you have made every certificate that needs
 it). Then delete what `enroll-int.key` and `enroll-int.crt` replace: `int.key`,
 the request `int.csr`, the copy `int.crt` and the serial file `ca.srl` (the
 cleanup at the end of §3 ran before this step made them):
-
-In the first command, `/media/offline-usb/ca.key` stands for your offline mount.
 
 ```sh
 sudo mv /etc/lodeline/ca.key /media/offline-usb/ca.key
@@ -267,6 +267,8 @@ enroll_cert_days: 30                                # lifetime of each issued ce
 host_allowlist_path: "/var/lib/lodeline-server/host-allowlist.json"   # REQUIRED (restrictive set)
 ```
 
+The `restorecon` line below is for SELinux hosts (Rocky and RHEL) only.
+
 The server rewrites the allowlist each time a host enrolls. It writes a new file
 and renames it over the old one, so the file ends up mode 0600 and owned by the
 service account `lodeline`, whatever it was before. The path must sit
@@ -275,8 +277,6 @@ in a directory the service can write. The unit makes only
 file in the first. A configured path whose file does not exist adds no restriction,
 and the server logs a warning at start that says so; enrollment stays off until the
 file exists. Create it before you start the server:
-
-The `restorecon` line is for SELinux hosts (Rocky and RHEL) only.
 
 ```sh
 sudo install -d -o lodeline -g lodeline -m 0750 /var/lib/lodeline-server
@@ -333,7 +333,7 @@ file that exists:
 sudo lodeline-sender csr --host-id <host_id> --key-out /var/lib/lodeline-sender/client.key --csr-out host.csr
 ```
 
-Where `openssl` is installed, you can make the key and the CSR with it instead:
+Use the next block only if you make the key and the CSR with `openssl` and not with `lodeline-sender csr`. Run it instead of the block above, not after it:
 
 ```sh
 openssl req -new -newkey rsa:2048 -nodes -keyout host.key -out host.csr -subj "/CN=<host_id>"
@@ -565,10 +565,10 @@ jq '{pubkeys: [{id: .id, ed25519_pubkey_b64: .ed25519_pubkey_b64,
 Copy `policy-signing-pubkeys.pem` to the server host. It is a JSON file despite the
 name.
 
+On macOS, write the `H=` line below as `H=$(uuidgen | tr 'A-Z' 'a-z')`.
+
 **Make the enrollment file** on the server host, in a directory you can write, from
 the CA that signed the server certificate and that keystore:
-
-On macOS, write the first line as `H=$(uuidgen | tr 'A-Z' 'a-z')`.
 
 ```sh
 H=$(cat /proc/sys/kernel/random/uuid)
@@ -679,11 +679,11 @@ the host presents is its credential. It is on whenever enrollment is on, and it
 has no setting of its own. `lodeline-sender` calls it by itself on a host that
 `enroll` set up (§3.5); the `curl` below shows the request for a host that does not run the sender.
 
+In the commands below, `client.crt` is the file that `enroll` wrote, which holds the leaf and then the intermediate.
+
 The host makes a CSR for a **new key** (`lodeline-sender csr` writes both) and
 posts it. The host id is the CN of the certificate it presents, so the body has
 no `host_id`:
-
-`client.crt` is the file that `enroll` wrote, which holds the leaf and then the intermediate.
 
 ```sh
 lodeline-sender csr --host-id <host_id> --key-out client.key.new --csr-out renew.csr
@@ -936,13 +936,13 @@ of these holds, and the message names the cause:
 - a caller certificate in the verifier file is a registered proxy, or is a caller
   of `proxy.management_verifiers`.
 
+The `verifier-new` command below writes the bearer to stdout and the verifier entry to stderr. Keep the bearer, because it is shown once.
+
 **The credential has three parts.** A client certificate from the host client CA
 (the CA in `client_ca_path`), listed by fingerprint in the verifier file; a bearer
 of 256 random bits, of which the file holds only the SHA-256; and the scope
 `enroll`. Use a new key and certificate for it, never the console's read
 certificate and never a host's. Make them on a machine that holds the CA key:
-
-The `verifier-new` command writes the bearer to stdout and the verifier entry to stderr. Keep the bearer, because it is shown once.
 
 ```sh
 openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
@@ -1120,11 +1120,11 @@ the batch's `host_id`, the certificate's `peer_cn` and its `peer_fingerprint`.
 
 ## 4. Signed policy bundle
 
+The first command below, `lodeline-sign keygen`, makes an ed25519 keypair.
+
 The server serves a **signed** policy at `/v1/policy`; agents verify the
 signature against their keystore before applying. Produce it with `lodeline-sign`
 on a trusted workstation (never on the server with the live key):
-
-The `keygen` command makes an ed25519 keypair.
 
 ```sh
 lodeline-sign keygen --id prod-key-1 --out signing-key.json
@@ -1233,6 +1233,8 @@ client_ca_path: "/etc/lodeline/ca.crt"
 
 ### Read API token
 
+The `restorecon` line below applies only to a host with SELinux.
+
 The fleet/read endpoints (`/v1/meta`, `/v1/fleet/*`, `/v1/events`, …) are gated
 by a bearer token from the **`LODELINE_SERVER_READ_TOKEN`** environment variable.
 If it is unset, those routes return **404** (the data plane and `/v1/healthz`
@@ -1240,8 +1242,6 @@ still work). Keep it out of the world-readable config and out of the unit: put i
 in a file only root can read, and name that file in a systemd drop-in. Make the
 file with its owner and mode first, then write the token into it, so the token
 never sits in a readable file:
-
-The `restorecon` line applies only to a host with SELinux.
 
 ```sh
 sudo install -o root -g root -m 0600 /dev/null /etc/lodeline/server.env
@@ -1330,7 +1330,7 @@ sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address
 sudo firewall-cmd --reload
 ```
 
-On Ubuntu, open the port with `ufw` instead:
+On Ubuntu only, run this block instead of the `firewall-cmd` block above:
 
 ```sh
 sudo ufw allow from 192.0.2.0/24 to any port 8444 proto tcp

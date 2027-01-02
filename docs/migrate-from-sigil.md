@@ -30,10 +30,10 @@ in the same `apt-get` or `dnf` run as the others. If you leave it out, `sigil-pr
 holds back the `/etc/sigil` move, and `lodeline-sender` stays down because
 `/etc/lodeline/sender.yaml` does not exist yet.
 
+The two builds below put the deb at `target/debian/lodeline-proxy_*.deb` and the RPM at `target/generate-rpm/lodeline-proxy-*.rpm`.
+
 Check out the release tag, for example `git checkout v0.12.0`. Install `cargo-deb`,
 or `cargo-generate-rpm` and the `rpm-build` system package, then build:
-
-The deb lands at `target/debian/lodeline-proxy_*.deb` and the RPM at `target/generate-rpm/lodeline-proxy-*.rpm`.
 
 ```sh
 packaging/build.sh proxy deb
@@ -67,11 +67,11 @@ to finish` also covers removing one: an upgrade finishes the move by itself, but
 removal runs no Lodeline script, so rerun `migrate-from-sigil` afterwards. Another
 program named `sigil` in `/usr/bin`, such as NOMARJ/sigil, does not hold them back.
 
+The three commands below are for `lodeline`, `lodeline-sender`, and `lodeline-server`, in that order.
+
 Removing `sigil-proxy` without installing `lodeline-proxy` leaves
 `/var/lib/sigil-proxy` behind, and nothing tells you. Every Lodeline package ships
 the same script under its own directory, so move the state with the one installed:
-
-The three commands are for `lodeline`, `lodeline-sender`, and `lodeline-server`, in that order.
 
 ```sh
 /usr/libexec/lodeline/migrate-from-sigil proxy
@@ -339,13 +339,13 @@ The new packages ship `lodeline.service`, `lodeline-sender.service`,
 `lodeline-server.service` and `lodeline-proxy.service`. They use the matching
 `lodeline` user and group, sysusers entries and tmpfiles rules.
 
+The first `enable` line below is for the agent.
+
 Packages never enable or start a service, and the old unit's enabled state does
 not carry over. Services stay stopped after the upgrade, by design. Post-install
 names the `systemctl enable --now` command only when that run found old paths, so
 use the commands below. Finish the config edits in section 2 first, then enable
 what you ran before:
-
-The first `enable` line is for the agent.
 
 ```sh
 systemctl daemon-reload

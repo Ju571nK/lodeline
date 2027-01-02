@@ -121,7 +121,7 @@ packaging/build.sh proxy rpm
 sudo dnf install ./target/generate-rpm/lodeline-proxy-*.rpm
 ```
 
-On Debian or Ubuntu, build and install the deb:
+On Debian or Ubuntu, build and install the deb by running this block instead of the one above:
 
 ```sh
 packaging/build.sh proxy deb
@@ -245,13 +245,13 @@ proxy:
 
 ### 5.1 Management tokens
 
+The `chmod 600` line below sets the mode that `umask 077` already gave the token files.
+
 Two scopes are used here: `identity` (register, fingerprint, enable, retire, delete-content) and
 `config` (set config, disable). Each token is bound to the management certificate.
 `verifier-new` prints the token once on stdout and the file entry on stderr.
 Before you run the commands, set `NOT_AFTER` to the time when the tokens must stop
 working. Use a time after today, written like `YYYY-MM-DDTHH:MM:SSZ`:
-
-The `chmod 600` line sets the mode that `umask 077` already gave the token files.
 
 ```sh
 umask 077

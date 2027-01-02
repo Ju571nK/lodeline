@@ -151,11 +151,11 @@ sudo systemctl enable --now lodeline-server
 journalctl -u lodeline-server -f
 ```
 
+In the block below, the keypair goes wherever you want. The signer package doesn't create `/etc/lodeline/`.
+
 `lodeline-signer` is a one-shot operator CLI, with no service to
 start. The `--valid-until` value below is a year from now and needs `jq` 1.6 or
 later:
-
-The keypair goes wherever you want. The signer package doesn't create `/etc/lodeline/`.
 
 ```sh
 lodeline-sign keygen --id ops-2026 --out ./signing-key.json

@@ -66,9 +66,9 @@ proxy](#behind-a-reverse-proxy).
 
 ## Build from source
 
-Build the SPA first, then the binary:
-
 `npm run build` writes `web/dist`.
+
+Build the SPA first, then the binary:
 
 ```sh
 cd apps/manager/web
@@ -425,9 +425,9 @@ npm run lint
 npm test -- --run
 ```
 
-The browser and HTTP suites run against a release binary built as in [Build from source](#build-from-source):
+You need to run the `playwright install` line below once.
 
-You need to run the `playwright install` line once.
+The browser and HTTP suites run against a release binary built as in [Build from source](#build-from-source):
 
 ```sh
 cd web
