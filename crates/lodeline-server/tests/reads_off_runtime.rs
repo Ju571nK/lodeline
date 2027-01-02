@@ -357,6 +357,9 @@ fn from_listed_caller(method: &str, uri: &str) -> Request<Body> {
     let mut request = from_unlisted_caller(method, uri);
     request.extensions_mut().insert(Arc::new(PeerIdentity {
         fingerprint: "a".repeat(64),
+        // An issuer other than the proxy CA, so that a listed caller counts as
+        // a management caller.
+        issuer_dn: Some("CN=host-ca".into()),
         ..Default::default()
     }));
     request
