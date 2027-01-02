@@ -168,8 +168,8 @@ lodeline-sign verify \
     --in signed-policy.json
 ```
 
-On Linux and macOS, `keygen` creates `signing-key.json` with mode 0600. It does
-not replace an existing file.
+On Linux and macOS, `keygen` creates `signing-key.json` with mode 0600, and
+missing parent folders with mode 0700. It does not replace an existing file.
 
 ## Uninstalling
 

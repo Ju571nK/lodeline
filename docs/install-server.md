@@ -1140,10 +1140,11 @@ lodeline-sign sign \
 from now and needs `jq` 1.6 or later.
 
 On Linux and macOS, `keygen` creates `signing-key.json` with mode 0600, which
-gives no access to the group or to other users. On Windows the file takes the
-access list of its folder, so create it in a folder that other users cannot
-read, for example one under your user profile. `keygen` does not replace an
-existing file: give a new key a new `--out` path.
+gives no access to the group or to other users. On those systems `keygen` also creates
+missing parent folders with mode 0700. On Windows the file takes the access list
+of its folder, so create it in a folder that other users cannot read, for example
+one under your user profile. `keygen` does not replace an existing file: give a
+new key a new `--out` path.
 
 Copy `signed-policy.json` to the server's `policy_bundle_path` (section 5). The
 **public** half goes into each agent's keystore — see
