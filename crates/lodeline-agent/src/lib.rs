@@ -44,6 +44,7 @@ pub mod state_task;
 #[cfg(feature = "operator-cli")]
 pub mod status_cli;
 pub mod supervisor;
+#[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod watcher;
 #[cfg(windows)]
