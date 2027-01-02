@@ -816,7 +816,8 @@ mod tests {
         std::fs::write(&policy_yaml_path, initial_yaml).unwrap();
 
         let eff = effective_from(initial_yaml);
-        let (expanded, roots) = expand_targets(&eff, &plat, None);
+        let home = dir.join("home");
+        let (expanded, roots) = expand_targets(&eff, &plat, Some(&home));
         let initial_targets = Arc::new(normalizer::compile_targets(&eff, &expanded));
         let (targets_tx, targets_rx) = watch::channel(initial_targets);
 
@@ -864,8 +865,8 @@ mod tests {
                 last_good_bundle: None,
                 unfinished: Vec::new(),
                 applied_policy: None,
-                home_dir: dir.join("home"),
-                pinned_home: None,
+                home_dir: home.clone(),
+                pinned_home: Some(home),
                 users_rx: watch::channel(Vec::new()).1,
             },
             plat,
@@ -889,7 +890,8 @@ mod tests {
         std::fs::write(&policy_yaml_path, initial_yaml).unwrap();
 
         let eff = effective_from(initial_yaml);
-        let (expanded, roots) = expand_targets(&eff, &plat, None);
+        let home = dir.join("home");
+        let (expanded, roots) = expand_targets(&eff, &plat, Some(&home));
         let initial_targets = Arc::new(normalizer::compile_targets(&eff, &expanded));
         let (targets_tx, targets_rx) = watch::channel(initial_targets);
 
@@ -935,8 +937,8 @@ mod tests {
                 last_good_bundle: None,
                 unfinished: Vec::new(),
                 applied_policy: None,
-                home_dir: dir.join("home"),
-                pinned_home: None,
+                home_dir: home.clone(),
+                pinned_home: Some(home),
                 users_rx: watch::channel(Vec::new()).1,
             },
             plat,
@@ -944,6 +946,34 @@ mod tests {
             parsers,
             state,
         )
+    }
+
+    /// A reload merges the default targets back in, and they hold `~` paths.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_reload_context_of_these_tests_watches_nothing_outside_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = format!("{}/a.json", dir.path().display());
+        let (mut ctx, plat, _targets) =
+            build_ctx(dir.path(), &policy_yaml("target-a", &path, "standard"));
+
+        reload(&mut ctx, &plat);
+
+        // The paths stay out of the message: unpinned, they name real homes.
+        let inside = normalizer::canonicalize_glob_prefix(dir.path());
+        let claude: Vec<_> = ctx
+            .watched_roots
+            .iter()
+            .filter(|(root, _)| root.components().any(|c| c.as_os_str() == ".claude"))
+            .collect();
+        let outside = claude
+            .iter()
+            .filter(|(root, _)| !root.starts_with(&inside))
+            .count();
+        assert!(
+            !claude.is_empty() && outside == 0,
+            "{} Claude roots, {outside} of them outside the test folder",
+            claude.len()
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -984,7 +1014,7 @@ mod tests {
 
         // Watch-root bookkeeping reflects policy B's roots.
         let eff_b = effective_from(&policy_yaml("target-b", &path_b, "critical"));
-        let (_exp_b, roots_b) = expand_targets(&eff_b, &plat, None);
+        let (_exp_b, roots_b) = expand_targets(&eff_b, &plat, Some(&ctx.home_dir));
         assert_eq!(ctx.watched_roots, roots_b);
 
         // Warmup re-seeded the cache for B's critical file. The cache key is the

@@ -3211,7 +3211,7 @@ mod tests {
             lodeline_core::policy::current_platform(),
         )
         .unwrap();
-        let (_, roots) = super::expand_targets(&eff, &crate::platform::ActivePlatform::new(), None);
+        let (_, roots) = super::expand_targets(&eff, &NoUserList, Some(td.path()));
         let expected = crate::normalizer::canonicalize_glob_prefix(&root);
         let matching: Vec<_> = roots.iter().filter(|(path, _)| path == &expected).collect();
         assert_eq!(matching, vec![&(expected, true)]);
@@ -3234,7 +3234,7 @@ mod tests {
             lodeline_core::policy::current_platform(),
         )
         .unwrap();
-        let (_, roots) = super::expand_targets(&eff, &crate::platform::ActivePlatform::new(), None);
+        let (_, roots) = super::expand_targets(&eff, &NoUserList, Some(td.path()));
         for want in [
             (dir.join("skills"), true),
             (dir.join("skills/*"), false),
@@ -3263,8 +3263,7 @@ mod tests {
             lodeline_core::policy::current_platform(),
         )
         .unwrap();
-        let (expanded, _) =
-            super::expand_targets(&eff, &crate::platform::ActivePlatform::new(), None);
+        let (expanded, _) = super::expand_targets(&eff, &NoUserList, Some(td.path()));
         let files = super::watched_files(&eff, &expanded);
         let listed = crate::normalizer::canonicalize_glob_prefix(&file);
         assert_eq!(files.iter().filter(|f| **f == listed).count(), 1);

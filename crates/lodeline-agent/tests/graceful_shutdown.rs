@@ -57,6 +57,8 @@ fn shutdown_case(signal: i32, deliver: bool, late: bool, poll: bool, stall: bool
     let mut command = Command::new(binary);
     command
         .arg("run")
+        .arg("--pin-user-home")
+        .arg(&home)
         .arg("--policy")
         .arg(&policy_path)
         .arg("--state-db")

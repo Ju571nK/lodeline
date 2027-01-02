@@ -2679,8 +2679,11 @@ mod tests {
             lodeline_core::policy::current_platform(),
         )
         .unwrap();
-        let (expanded, _) =
-            crate::runtime::expand_targets(&eff, &crate::platform::ActivePlatform::new(), None);
+        let (expanded, _) = crate::runtime::expand_targets(
+            &eff,
+            &crate::platform::ActivePlatform::new(),
+            Some(&dir),
+        );
         let (_rx, mut watcher) = idle_watcher(vec![]);
         let logs = test_logs::logs_of(|| {
             watcher.watch(&dir.join("skills/*"), false).unwrap();

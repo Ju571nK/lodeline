@@ -19,7 +19,10 @@ async fn daemon_clients_connect_to_the_control_socket_flag() {
         (&["reload"][..], "reload requested"),
         (&["show", "stats"][..], ""),
         (&["show", "targets"][..], ""),
-        (&["doctor"][..], "active parsers"),
+        (
+            &["doctor", "--pin-user-home", home.path().to_str().unwrap()][..],
+            "active parsers",
+        ),
     ] {
         let out = Command::new(env!("CARGO_BIN_EXE_lodeline"))
             .args(args)

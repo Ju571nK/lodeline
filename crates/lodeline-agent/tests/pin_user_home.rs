@@ -66,7 +66,6 @@ async fn a_pinned_home_is_where_a_tilde_target_is_watched() {
     let policy = policy_for_paths(&["~/.claude/settings.json"], "critical");
     let agent = TestAgentBuilder::new()
         .home(&home)
-        .pin_home()
         .policy(&policy)
         .start()
         .await;

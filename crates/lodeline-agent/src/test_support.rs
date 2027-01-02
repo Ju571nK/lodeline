@@ -24,7 +24,6 @@ pub struct TestAgentBuilder {
     host_id: Option<String>,
     home: Option<PathBuf>,
     default_targets: bool,
-    pin_home: bool,
 }
 
 impl Default for TestAgentBuilder {
@@ -42,25 +41,19 @@ impl TestAgentBuilder {
             host_id: None,
             home: None,
             default_targets: false,
-            pin_home: false,
         }
     }
 
-    /// Home the agent's AI Guard parsers assess. Defaults to an empty folder
-    /// inside the agent's tempdir, never the process `HOME`.
+    /// Home the agent is pinned to, as by `--pin-user-home`: `~` targets expand
+    /// there and AI Guard assesses it. Defaults to an empty folder inside the
+    /// agent's tempdir, never the process `HOME` or the host's user list.
     pub fn home(mut self, home: &std::path::Path) -> Self {
         self.home = Some(home.to_path_buf());
         self
     }
 
-    /// Start with `--pin-user-home` set to the agent's home.
-    pub fn pin_home(mut self) -> Self {
-        self.pin_home = true;
-        self
-    }
-
-    /// Keep the built-in default targets. They expand `~` from the host's user
-    /// list, so they watch the developer's real home; off unless a test needs them.
+    /// Keep the built-in default targets, expanded in the agent's home. Off
+    /// unless a test needs them.
     pub fn default_targets(mut self) -> Self {
         self.default_targets = true;
         self
@@ -112,11 +105,11 @@ impl TestAgentBuilder {
         let control_socket = td.path().join("control.sock");
         let control_pipe_name =
             format!(r"\\.\pipe\lodeline-test-{}", uuid::Uuid::new_v4().simple());
-        let keystore_path = self.keystore_json.as_ref().map(|json| {
-            let p = td.path().join("policy-signing-pubkeys.pem");
-            std::fs::write(&p, json).unwrap();
-            p
-        });
+        // Set even with no keystore: unset, the agent reads the one in the config home.
+        let keystore_path = td.path().join("policy-signing-pubkeys.pem");
+        if let Some(json) = &self.keystore_json {
+            std::fs::write(&keystore_path, json).unwrap();
+        }
         let cfg = RuntimeConfig {
             policy_paths: crate::runtime::PolicyPaths::at(policy_file.clone()),
             state_db_path: state_db.clone(),
@@ -125,8 +118,8 @@ impl TestAgentBuilder {
             control_pipe_name: control_pipe_name.clone(),
             hook_pipe_name: format!("{control_pipe_name}-hook"),
             poll_watcher: self.poll_watcher,
-            keystore_path,
-            pinned_home: self.pin_home.then(|| home.clone()),
+            keystore_path: Some(keystore_path),
+            pinned_home: Some(home.clone()),
             home_dir: Some(home),
         };
         let mut join = tokio::spawn(async move {

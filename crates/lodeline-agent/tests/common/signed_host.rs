@@ -77,6 +77,7 @@ impl Host {
         )
         .unwrap();
         std::fs::write(td.path().join("policy.yaml"), policy_yaml).unwrap();
+        std::fs::create_dir(td.path().join("home")).unwrap();
         Self { td, sk }
     }
 
@@ -123,7 +124,7 @@ impl Host {
             poll_watcher: true,
             keystore_path: Some(self.path("keystore.json")),
             home_dir: Some(self.path("home")),
-            pinned_home: None,
+            pinned_home: Some(self.path("home")),
         }));
         let deadline = Instant::now() + BOOT_DEADLINE;
         while Instant::now() < deadline {
@@ -244,4 +245,27 @@ impl Host {
             .as_i64()
             .unwrap()
     }
+}
+
+/// Fails unless the `targets` reply has Claude paths and all of them are under `home`.
+/// The paths stay out of the message: unpinned, they name real homes.
+pub fn assert_claude_paths_under(targets_reply: &Value, home: &std::path::Path) {
+    let home = dunce::canonicalize(home).unwrap();
+    let claude: Vec<&str> = targets_reply["targets"]["targets"]
+        .as_array()
+        .expect("targets payload")
+        .iter()
+        .flat_map(|t| t["globs"].as_array().unwrap())
+        .filter_map(Value::as_str)
+        .filter(|g| g.contains(".claude"))
+        .collect();
+    let outside = claude
+        .iter()
+        .filter(|g| !std::path::Path::new(g).starts_with(&home))
+        .count();
+    assert!(
+        !claude.is_empty() && outside == 0,
+        "{} Claude paths, {outside} of them outside the scratch home",
+        claude.len()
+    );
 }

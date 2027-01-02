@@ -21,9 +21,9 @@ async fn agent_stops_when_another_process_holds_the_control_pipe() {
         control_pipe_name: name.clone(),
         hook_pipe_name: format!("{name}-hook"),
         poll_watcher: false,
-        keystore_path: None,
+        keystore_path: Some(td.path().join("keystore.json")),
         home_dir: Some(td.path().join("home")),
-        pinned_home: None,
+        pinned_home: Some(td.path().join("home")),
     };
     let exit = tokio::time::timeout(std::time::Duration::from_secs(60), run(cfg)).await;
     assert!(

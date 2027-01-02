@@ -169,7 +169,6 @@ async fn a_link_to_a_folder_inside_the_watched_root_records_under_the_link_path(
         .policy("version: 1\nhost_id_strategy: machine_id\ntargets: []\n")
         .default_targets()
         .home(&home)
-        .pin_home()
         .poll_watcher(poll)
         .start()
         .await;
@@ -204,7 +203,6 @@ async fn a_linked_skill_md_records_under_the_link_path(poll: bool) {
         .policy("version: 1\nhost_id_strategy: machine_id\ntargets: []\n")
         .default_targets()
         .home(&home)
-        .pin_home()
         .poll_watcher(poll)
         .start()
         .await;
