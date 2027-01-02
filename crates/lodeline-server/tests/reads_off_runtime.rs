@@ -245,9 +245,9 @@ fn ca(name: &str) -> CertifiedIssuer<'static, KeyPair> {
     CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap()
 }
 
-#[test]
-fn a_changed_management_verifier_file_is_read_off_the_runtime() {
-    let dir = tempfile::tempdir().unwrap();
+/// A server with proxy management on, whose verifier file changed after the
+/// boot load.
+fn app_with_changed_management_verifiers(dir: &tempfile::TempDir) -> Router {
     let path = |name: &str| dir.path().join(name).display().to_string();
     let proxy_ca = ca("proxy-ca").pem();
     std::fs::write(dir.path().join("proxyca.crt"), &proxy_ca).unwrap();
@@ -276,6 +276,13 @@ fn a_changed_management_verifier_file_is_read_off_the_runtime() {
     let proxy = Arc::new(ProxyContext::load(&config).unwrap().unwrap());
     let app = build_router_with_proxy(Arc::new(state_in(dir.path(), None)), Some(proxy));
     write_verifiers(&verifiers, "identity", &["k1", "k2"]);
+    app
+}
+
+#[test]
+fn a_changed_management_verifier_file_is_read_off_the_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with_changed_management_verifiers(&dir);
 
     let (status, _) =
         answer_after_the_blocking_pool_is_free(app, from_unlisted_caller("POST", "/v1/proxies"));
@@ -283,9 +290,9 @@ fn a_changed_management_verifier_file_is_read_off_the_runtime() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-#[test]
-fn a_changed_mint_verifier_file_is_read_off_the_runtime() {
-    let dir = tempfile::tempdir().unwrap();
+/// A server with the token mint on, whose verifier file changed after the boot
+/// load.
+fn app_with_changed_mint_verifiers(dir: &tempfile::TempDir) -> Router {
     let file = |name: &str| dir.path().join(name);
     let enroll_ca = ca("enroll-ca");
     std::fs::write(file("ca.crt"), enroll_ca.pem()).unwrap();
@@ -312,10 +319,71 @@ fn a_changed_mint_verifier_file_is_read_off_the_runtime() {
     enroll.mint_api = Some(MintApi::boot(&mint, Some(&enroll), true).unwrap());
     let app = build_router(Arc::new(state_in(dir.path(), Some(enroll))));
     write_verifiers(&file("mint.json"), "enroll", &["k1", "k2"]);
+    app
+}
+
+#[test]
+fn a_changed_mint_verifier_file_is_read_off_the_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with_changed_mint_verifiers(&dir);
 
     let (status, _) = answer_after_the_blocking_pool_is_free(
         app,
         from_unlisted_caller("POST", "/v1/enroll-tokens"),
+    );
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Sends `request` so that the blocking task it starts is cancelled: the task
+/// goes to a runtime that has shut down.
+fn answer_when_the_blocking_task_is_cancelled(app: Router, request: Request<Body>) -> StatusCode {
+    let stopped = tokio::runtime::Runtime::new().unwrap();
+    let handle = stopped.handle().clone();
+    drop(stopped);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let _entered = handle.enter();
+        app.oneshot(request).await.unwrap().status()
+    })
+}
+
+/// A request with a token that the verifier file accepts, from the caller that
+/// the file names.
+fn from_listed_caller(method: &str, uri: &str) -> Request<Body> {
+    let mut request = from_unlisted_caller(method, uri);
+    request.extensions_mut().insert(Arc::new(PeerIdentity {
+        fingerprint: "a".repeat(64),
+        ..Default::default()
+    }));
+    request
+        .headers_mut()
+        .insert("authorization", "Bearer token-k1".parse().unwrap());
+    request
+}
+
+#[test]
+fn a_cancelled_management_verifier_refresh_answers_not_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with_changed_management_verifiers(&dir);
+
+    let status =
+        answer_when_the_blocking_task_is_cancelled(app, from_listed_caller("POST", "/v1/proxies"));
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn a_cancelled_mint_verifier_refresh_answers_not_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with_changed_mint_verifiers(&dir);
+
+    let status = answer_when_the_blocking_task_is_cancelled(
+        app,
+        from_listed_caller("POST", "/v1/enroll-tokens"),
     );
 
     assert_eq!(status, StatusCode::NOT_FOUND);
