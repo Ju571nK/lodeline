@@ -425,9 +425,7 @@ npm run lint
 npm test -- --run
 ```
 
-You need to run the `playwright install` line below once.
-
-The browser and HTTP suites run against a release binary built as in [Build from source](#build-from-source):
+The browser and HTTP suites run against a release binary built as in [Build from source](#build-from-source). You need to run the `playwright install` line below once.
 
 ```sh
 cd web
