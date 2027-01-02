@@ -59,6 +59,9 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 windows-sys = { version = "0.61.2", features = ["Win32_System_Threading"] }
 
 [dev-dependencies]
+# Turns on `test-support` for this crate's own tests. Default features stay off
+# here so that `--no-default-features` test builds keep `operator-cli` off.
+lodeline-agent = { path = ".", default-features = false, features = ["test-support"] }
 tempfile = { workspace = true }
 insta = { workspace = true }
 uuid = { workspace = true }
@@ -75,6 +78,8 @@ default = ["operator-cli"]
 # `lodeline reload`, `lodeline status`. Default-on. Drop with `--no-default-features`
 # for hardened deploys that don't want the introspection surface compiled in.
 operator-cli = ["dep:lodeline-diag"]
+# `test_support`, the in-process test agent. Never enable in production builds.
+test-support = []
 
 # -- OS packages -------------------------------------------------------------
 # Build both with `packaging/build.sh` (needs `cargo install cargo-deb

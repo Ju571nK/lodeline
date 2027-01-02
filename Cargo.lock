@@ -1966,6 +1966,7 @@ dependencies = [
  "if-addrs",
  "insta",
  "libc",
+ "lodeline-agent",
  "lodeline-cli-guard",
  "lodeline-core",
  "lodeline-diag",
