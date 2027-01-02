@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use ed25519_dalek::SigningKey;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use std::fs::OpenOptions;
+use std::fs::{DirBuilder, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 use time::OffsetDateTime;
@@ -46,7 +46,7 @@ impl SigningKeyFile {
 /// Generate a fresh ed25519 keypair, write the JSON file, return it.
 ///
 /// The file holds the secret. It must not exist yet, and on unix it is created
-/// with mode 0600.
+/// with mode 0600, and missing parent folders with mode 0700.
 pub fn keygen(id: &str, out: &Path) -> Result<SigningKeyFile> {
     let mut secret = [0u8; 32];
     OsRng.fill_bytes(&mut secret);
@@ -61,7 +61,12 @@ pub fn keygen(id: &str, out: &Path) -> Result<SigningKeyFile> {
     let bytes = serde_json::to_vec_pretty(&file).context("serialize signing key")?;
     if let Some(parent) = out.parent() {
         if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)
+            let mut folders = DirBuilder::new();
+            folders.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+            folders
+                .create(parent)
                 .with_context(|| format!("create dir {}", parent.display()))?;
         }
     }
@@ -74,15 +79,31 @@ fn write_new_key_file(out: &Path, bytes: &[u8]) -> Result<()> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = match options.open(out) {
+    let file = match options.open(out) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => anyhow::bail!(
             "{} already exists; keygen does not replace it",
             out.display()
         ),
         opened => opened.with_context(|| format!("create {}", out.display()))?,
     };
-    file.write_all(bytes)
-        .with_context(|| format!("write {}", out.display()))
+    fill_new_file(out, file, bytes)
+}
+
+/// Write `bytes` to the file this run created at `out`, and remove it if that
+/// fails, so that no partial key file stays.
+fn fill_new_file(out: &Path, mut file: impl Write, bytes: &[u8]) -> Result<()> {
+    let Err(error) = file.write_all(bytes).and_then(|()| file.flush()) else {
+        return Ok(());
+    };
+    drop(file);
+    let path = out.display();
+    let outcome = match std::fs::remove_file(out) {
+        Ok(()) => format!("write {path}; the partial file was removed"),
+        Err(e) => {
+            format!("write {path}; could not remove the partial file ({e}), remove {path} by hand")
+        }
+    };
+    Err(anyhow::Error::new(error).context(outcome))
 }
 
 #[cfg(test)]
@@ -113,6 +134,62 @@ mod tests {
             .decode(f.ed25519_secret_b64.as_bytes())
             .unwrap();
         assert_eq!(raw.len(), 32);
+    }
+
+    struct FullDisk {
+        fails_at_flush: bool,
+    }
+
+    impl Write for FullDisk {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.fails_at_flush {
+                Ok(buf.len())
+            } else {
+                Err(ErrorKind::StorageFull.into())
+            }
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(ErrorKind::StorageFull.into())
+        }
+    }
+
+    #[test]
+    fn a_failed_write_or_flush_removes_the_file() {
+        let dir = tempdir().unwrap();
+        for fails_at_flush in [false, true] {
+            let path = dir.path().join("k.json");
+            std::fs::write(&path, b"partial").unwrap();
+
+            let error = fill_new_file(&path, FullDisk { fails_at_flush }, b"key").unwrap_err();
+
+            assert!(!path.exists(), "fails_at_flush={fails_at_flush}");
+            assert_eq!(
+                error.to_string(),
+                format!("write {}; the partial file was removed", path.display())
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_removal_says_to_remove_the_file_by_hand() {
+        let dir = tempdir().unwrap();
+        // `remove_file` refuses a folder.
+        let path = dir.path().join("stays");
+        std::fs::create_dir(&path).unwrap();
+        let full = FullDisk {
+            fails_at_flush: false,
+        };
+
+        let error = fill_new_file(&path, full, b"key").unwrap_err();
+
+        let message = format!("{error:#}");
+        assert!(path.exists());
+        assert!(
+            message.contains("could not remove the partial file")
+                && message.contains(&format!("remove {} by hand", path.display())),
+            "{message}"
+        );
     }
 
     #[test]
