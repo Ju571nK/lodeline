@@ -14,6 +14,7 @@ releases also appear under [GitHub Releases](https://github.com/Ju571nK/lodeline
 ### Changed
 
 - On Linux and macOS, `lodeline-sign keygen` now creates missing parent folders of `--out` with mode 0700. It does not change a folder that already exists.
+- The server install guide now says that the agent's event cleanup can delete unsent events while the sender waits on a refused `host_id`.
 
 ## [0.28.0] - 2027-01-02
 
