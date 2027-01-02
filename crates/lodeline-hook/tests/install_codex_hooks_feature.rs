@@ -10,6 +10,7 @@ fn hook(home: &Path, args: &[&str]) -> Output {
     let out = Command::new(env!("CARGO_BIN_EXE_lodeline-hook"))
         .env("HOME", home)
         .env("USERPROFILE", home)
+        .env("LODELINE_HOOK_SOCKET", home.join("hook.sock"))
         .env("XDG_STATE_HOME", home.join("state"))
         .env("CODEX_HOME", home.join("codex"))
         .args(args)

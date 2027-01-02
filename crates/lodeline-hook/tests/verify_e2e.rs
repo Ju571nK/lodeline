@@ -43,11 +43,12 @@ fn run_verify(state: &std::path::Path, stub_socket: Option<&std::path::Path>) ->
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
         .env("XDG_STATE_HOME", state)
+        .env(
+            "LODELINE_HOOK_SOCKET",
+            stub_socket.map_or_else(|| home.path().join("hook.sock"), |s| s.to_path_buf()),
+        )
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if let Some(s) = stub_socket {
-        c.env("LODELINE_HOOK_SOCKET", s);
-    }
     let child = c.spawn().unwrap();
     common::wait_bounded(child, common::WAIT_BOUND, "lodeline-hook verify")
         .status

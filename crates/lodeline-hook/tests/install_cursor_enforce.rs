@@ -22,6 +22,7 @@ fn cursor_enforce_install_writes_both_events_and_writes_baseline() {
         ])
         .env("HOME", home)
         .env("USERPROFILE", home)
+        .env("LODELINE_HOOK_DECIDE_SOCKET", home.join("hook-decide.sock"))
         .env("XDG_STATE_HOME", &state)
         .output()
         .unwrap();
